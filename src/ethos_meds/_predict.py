@@ -50,10 +50,10 @@ def histories(meds_dir: Path, index: pl.DataFrame) -> pl.DataFrame:
 
 def predict(meds_dir: Path, index: pl.DataFrame, trajectories: Path, prepared: Path, criteria: Path,
             predicates: Path | None, output: Path) -> None:
-    samples = pl.read_parquet(trajectories / "samples.parquet", columns=[*KEYS, "sample", "stop_reason",
-                                                                        "retokenization_invariant"])
-    future = pl.read_parquet(trajectories / "events.parquet", columns=[*KEYS, "sample", "time", "code",
-                                                                      "numeric_value"])
+    from ._trajectories import read
+
+    samples = read(trajectories, "samples", [*KEYS, "sample", "stop_reason", "retokenization_invariant"])
+    future = read(trajectories, "events", [*KEYS, "sample", "time", "code", "numeric_value"])
     replicates = samples.select(*KEYS, "sample").with_row_index("pseudo").with_columns(pl.col("pseudo").cast(pl.Int64))
     history = histories(meds_dir, index)
     events = pl.concat([

@@ -36,6 +36,7 @@ DATA_FORMAT = ("ethos-tokenized", 1)
 MODEL_FORMAT = ("ethos-gpt2", 1)
 TRAJECTORIES_FORMAT = ("ethos-trajectories", 1)
 PREDICTIONS_FORMAT = ("ethos-predictions", 1)
+KEYS_PER_PART = 64  # index keys generated, decoded and written per part (bounds memory, not results)
 # Settings that only shape sampling: a pretrained model may be sampled with other values (validate_inputs).
 GENERATION_FIELDS = frozenset(
     {"n_samples", "temperature", "do_sample", "max_new_tokens", "generation_batch_size", "device",
@@ -184,7 +185,7 @@ class ETHOS(ZeroShotMaterializedAlgorithm):
         from ._decoding import DecodeTable
         from ._generation import PromptBuilder, Sampler, generate, load_model, resolve_device
         from ._tokenizer import Tokenizer
-        from ._trajectories import decode_samples, write
+        from ._trajectories import decode_samples, write_part, write_summary
 
         c, out = self.config, request.output.directory
         data = request.data.directory
@@ -202,14 +203,18 @@ class ETHOS(ZeroShotMaterializedAlgorithm):
         sampler = Sampler(model, builders[request.index.splits[0]].vocab, n_positions=c.n_positions,
                           temperature=c.temperature, do_sample=c.do_sample, max_new_tokens=c.max_new_tokens,
                           batch_size=c.generation_batch_size, device=device, dtype=c.dtype)
-        started = time.monotonic()
-        prompts, samples = generate(index, builders, sampler, c.n_samples, request.execution.seed)
-        generation_seconds = time.monotonic() - started
         table = DecodeTable.from_frame(pl.read_parquet(data / "state" / "decode_table.parquet"),
                                        tokenizer.state.interval_estimates.get("mean", {}),
                                        tokenizer.state.quantiles, tokenizer.spec.ops, tokenizer.state.vocab)
-        sample_frame, events = decode_samples(tokenizer, table, prompts, samples, request.execution.seed)
-        write(out, prompts, sample_frame, events, tokenizer.state.vocab, {
+        generation_seconds, parts = 0.0, []
+        for part, begin in enumerate(range(0, index.height, KEYS_PER_PART)):
+            chunk = index.slice(begin, KEYS_PER_PART)
+            started = time.monotonic()
+            prompts, samples = generate(chunk, builders, sampler, c.n_samples, request.execution.seed)
+            generation_seconds += time.monotonic() - started
+            sample_frame, events = decode_samples(tokenizer, table, prompts, samples, request.execution.seed)
+            parts.append(write_part(out, part, prompts, sample_frame, events))
+        write_summary(out, tokenizer.state.vocab, {
             "vocab_digest": _digest(tokenizer.state.vocab),
             "model_digest": "sha256:" + hashlib.sha256((request.pretrained.directory / "model.pt").read_bytes()).hexdigest(),
             "splits": list(request.index.splits),
@@ -219,15 +224,16 @@ class ETHOS(ZeroShotMaterializedAlgorithm):
             "seed": request.execution.seed, "device": device,
             "generation_seconds": generation_seconds,
             "time_units": "decoded event times are absolute (µs since the epoch in samples/events)",
-        })
+        }, parts)
         return PayloadMetadata(*TRAJECTORIES_FORMAT)
 
     def predict_zero_shot_materialized(self, request: PredictZeroShotMaterializedRequest) -> PayloadMetadata:
         from ._predict import predict
 
         index = _indexed(request)
-        generated = pl.read_parquet(request.trajectories.directory / "samples.parquet",
-                                    columns=["subject_id", "prediction_time"]).unique()
+        from ._trajectories import read
+
+        generated = read(request.trajectories.directory, "samples", ["subject_id", "prediction_time"]).unique()
         requested = index.select("subject_id", "prediction_time")
         if generated.join(requested, on=["subject_id", "prediction_time"], how="anti").height or \
                 requested.join(generated, on=["subject_id", "prediction_time"], how="anti").height:

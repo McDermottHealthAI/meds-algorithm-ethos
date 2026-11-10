@@ -14,6 +14,8 @@ import polars as pl
 
 from ._grammar import ALT_PROGRAMS, GrammarFSM
 from ._meds import CODE_TO_TOKEN, GRAMMAR_INTERVAL, prompt_tokens
+from ethos_meds._trajectories import read
+
 from .conftest import read_samples
 
 
@@ -82,7 +84,7 @@ def test_decoded_events_retokenize_to_the_generated_tokens(sampled):
     assert well_formed.height >= 0.9 * samples.height
     assert well_formed["retokenization_invariant"].all(), well_formed.filter(~pl.col("retokenization_invariant"))
     assert samples.filter(~pl.col("retokenization_invariant") & ~flagged).is_empty()
-    events = pl.read_parquet(sampled / "events.parquet").join(
+    events = read(sampled, "events").join(
         well_formed.select("subject_id", "sample"), on=["subject_id", "sample"]
     )
     gaps = events.sort("subject_id", "sample", "time").group_by("subject_id", "sample").agg(

@@ -8,11 +8,11 @@ import subprocess
 import sys
 from pathlib import Path
 
-import polars as pl
 import pytest
 import torch as th
 
 from ethos_meds import ETHOSConfig
+from ethos_meds._trajectories import read
 from ethos_meds.ethos_meds import create_repository, training_overrides
 
 from .e2e import run_e2e
@@ -77,7 +77,7 @@ def test_generation_settings_may_differ_but_model_settings_may_not(run):
     root, result = run
     base = {**TINY, "dropout": 0.1, "n_layer": 2}
     _infer(result, root / "more_samples", {**base, "n_samples": 5, "do_sample": False})
-    assert pl.read_parquet(root / "more_samples" / "samples.parquet").height == 12 * 5
+    assert read(root / "more_samples", "samples").height == 12 * 5
     with pytest.raises(ValueError, match="mismatch"):
         _infer(result, root / "other_model", {**base, "n_layer": 3})
 
@@ -97,6 +97,6 @@ def test_fresh_process_cli_reproduces_in_process_trajectories(run):
         f"output_trajectories_dir={out}", f"config_file={config}", f"seed={values['execution']['seed']}",
     ], check=True, capture_output=True)
     keys = ["subject_id", "prediction_time", "sample"]
-    original = pl.read_parquet(result.artifacts["infer_trajectories"] / "samples.parquet").sort(keys)
-    fresh = pl.read_parquet(out / "samples.parquet").sort(keys)
+    original = read(result.artifacts["infer_trajectories"], "samples").sort(keys)
+    fresh = read(out, "samples").sort(keys)
     assert original.select(*keys, "tokens").equals(fresh.select(*keys, "tokens"))

@@ -7,6 +7,7 @@ import json
 import polars as pl
 import pytest
 
+from ethos_meds._trajectories import read
 from ethos_meds.ethos_meds import create_repository
 
 from ._meds import build_grammar_dataset
@@ -66,6 +67,6 @@ def greedy(grammar_data, grammar_model):
 
 def read_samples(directory):
     vocab = json.loads((directory / "vocab.json").read_text())
-    samples = pl.read_parquet(directory / "samples.parquet")
+    samples = read(directory, "samples")
     return samples.with_columns(pl.col("tokens").list.eval(pl.element().replace_strict(
         list(range(len(vocab))), vocab, default="<invalid>")).alias("codes"))

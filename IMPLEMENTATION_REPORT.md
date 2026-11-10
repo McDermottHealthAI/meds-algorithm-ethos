@@ -124,7 +124,7 @@
 |---|---|---|---|
 | `preprocess_data` | `ethos-tokenized/v1` (ETHOS tokenized dataset per split, `state/tokenizer.json`, `state/decode_table.parquet`, `splits.json`) | — | MEDS dir, predicates (digest by core), train-subject digest |
 | `pretrain` | `ethos-gpt2/v1` (`model.pt`, `pretrain.json`, `train.log`) | data payload format | vocabulary digest, parameter count, iterations, tokens |
-| `infer_trajectories` | `ethos-trajectories/v1` (`samples`, `events`, `prompts` parquet, `vocab.json`, `generation.json`) | payload formats; model vocabulary = data vocabulary; config equal except generation settings | model and vocabulary digests, seed, stop policy |
+| `infer_trajectories` | `ethos-trajectories/v1` (`samples/`, `events/`, `prompts/` part directories of 64 keys each, `vocab.json`, `generation.json`) | payload formats; model vocabulary = data vocabulary; config equal except generation settings | model and vocabulary digests, seed, stop policy |
 | `predict_zero_shot_materialized` | `ethos-predictions/v1` (`predictions.parquet`, `relaxations.yaml`, `labeling.json`, `abstentions.csv`) | trajectories vocabulary = data vocabulary; trajectories cover exactly the index keys | task digest (core), labeling environment lock digest, counts |
 
 ## Scientific deviations

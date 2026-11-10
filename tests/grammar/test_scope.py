@@ -16,6 +16,7 @@ import polars as pl
 from ethos_meds._generation import load_model
 from ethos_meds._scope import Target, predicate_tokens, rescore, scope_and_hit, token_times
 from ethos_meds._tokenizer import Tokenizer
+from ethos_meds._trajectories import read
 
 from .conftest import CONFIG
 
@@ -27,8 +28,8 @@ def test_scope_rebuilds_contexts_and_matches_monte_carlo(grammar_model, sampled)
     tokenizer = Tokenizer.load(data / "state")
     vocab = tokenizer.state.vocab
     model = load_model(pretrained / "model.pt", "cpu", False)
-    prompts = pl.read_parquet(sampled / "prompts.parquet")
-    samples = pl.read_parquet(sampled / "samples.parquet").join(prompts, on=["subject_id", "prediction_time"])
+    prompts = read(sampled, "prompts")
+    samples = read(sampled, "samples").join(prompts, on=["subject_id", "prediction_time"])
     table = pl.read_parquet(data / "state" / "decode_table.parquet")
     exact, partial = predicate_tokens(table, vocab, {"c": {"code": "GRAMMAR//C//0"}}, "c")
     assert np.flatnonzero(exact).tolist() == [vocab.index("GRAMMAR//C//0")] and partial == []
