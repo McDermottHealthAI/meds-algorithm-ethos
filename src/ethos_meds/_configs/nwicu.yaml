@@ -1,0 +1,3 @@
+# ETHOS on NWICU MEDS 0.0.13 (prototype spec). Pass _specs/nwicu_predicates.yaml as external_predicates_file
+# (NWICU has no MEDS-DEV predicates); it already contains the ethos_* feature predicates.
+tokenization_file: ../_specs/nwicu.yaml

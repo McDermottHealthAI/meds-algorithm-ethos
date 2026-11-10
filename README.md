@@ -14,7 +14,8 @@ glue and what dataset agnosticism needs:
 - **Tokenization specs** (`src/ethos_meds/_specs/`). ETHOS-ARES's MIMIC transforms become ops that select rows
   through the dataset's predicates, with their literal maps as parameters. `generic.yaml` (default) is the
   dataset-independent core; `mimic_iv.yaml` reproduces ETHOS-ARES's MIMIC-IV tokenization on MEDS-MIMIC data
-  (`config_file=package:mimic_iv`, with MEDS-DEV's MIMIC-IV predicates). Everything is fitted on `train` only.
+  (`config_file=package:mimic_iv`, with MEDS-DEV's MIMIC-IV predicates); `nwicu.yaml` is an NWICU MEDS 0.0.13
+  prototype (`config_file=package:nwicu` with `_specs/nwicu_predicates.yaml`). Everything is fitted on `train` only.
 - **Invariant decoding** (`_decoding.py`). Generated tokens decode to MEDS events (training source events,
   resampled per token signature, and ETHOS's hierarchical codes rebuilt through its own maps) such that
   re-tokenizing the decoded events gives back the generated tokens. Every sample is checked.

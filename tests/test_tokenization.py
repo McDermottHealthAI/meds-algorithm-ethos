@@ -22,10 +22,12 @@ from ethos_meds._decoding import DecodeTable, compare, retokenize
 from ethos_meds._tokenizer import Tokenizer, read_meds_split
 from ethos_meds.ethos_meds import create_repository
 
-from .fixtures import build_e2e_dataset, build_mimic_like_dataset
+from .fixtures import build_e2e_dataset, build_mimic_like_dataset, build_nwicu_like_dataset
 
 PROFILE = "zero_shot_materialized"
 MIMIC_CONFIG = str(files("ethos_meds") / "_configs" / "mimic_iv.yaml")
+NWICU_CONFIG = str(files("ethos_meds") / "_configs" / "nwicu.yaml")
+NWICU_PREDICATES = str(files("ethos_meds") / "_specs" / "nwicu_predicates.yaml")
 
 
 @pytest.fixture(scope="module")
@@ -35,6 +37,17 @@ def mimic(tmp_path_factory):
     create_repository().run("preprocess_data", {
         "external_meds_dir": str(meds), "external_predicates_file": str(predicates),
         "output_data_dir": str(root / "data"), "config_file": MIMIC_CONFIG,
+    }, profile=PROFILE)
+    return meds, root / "data"
+
+
+@pytest.fixture(scope="module")
+def nwicu(tmp_path_factory):
+    root = tmp_path_factory.mktemp("nwicu_like")
+    meds = build_nwicu_like_dataset(root)
+    create_repository().run("preprocess_data", {
+        "external_meds_dir": str(meds), "external_predicates_file": NWICU_PREDICATES,
+        "output_data_dir": str(root / "data"), "config_file": NWICU_CONFIG,
     }, profile=PROFILE)
     return meds, root / "data"
 
@@ -122,6 +135,19 @@ def test_mimic_spec_patient_context(mimic):
     assert {c.split("//")[1][0] for e in static.values() for c in e["BMI"]["code"] if "UNKNOWN" not in c} == {"Q"}
 
 
+def test_nwicu_spec_produces_ethos_token_families(nwicu):
+    meds, data = nwicu
+    tokenizer, timeline = _timelines(meds, data, ("train",))
+    vocab = set(tokenizer.state.vocab)
+    assert {"HOSPITAL_ADMISSION", "ADMISSION_TYPE//EMERGENCY", "ADMISSION_TYPE//SCHEDULED", "HOSPITAL_DISCHARGE",
+            "DISCHARGE_LOCATION//DIED", "DISCHARGE_LOCATION//HOME", "DISCHARGE_LOCATION//HEALTHCARE_FACILITY",
+            "ICU_ADMISSION", "ICU_TYPE//MICU", "ICU_DISCHARGE", "ED_REGISTRATION", "ED_OUT", "MEDS_DEATH",
+            "ATC//N02//ANALGESICS"} <= vocab
+    assert not any(c.startswith(("MEDICATION//", "PROCEDURE//", "DIAGNOSIS//", "DRG")) for c in vocab)
+    codes = timeline["code"].to_list()
+    assert all(codes[i + 1][0] == "Q" for i, c in enumerate(codes) if c.startswith("LAB//"))
+
+
 def test_statistics_are_fitted_on_train_only(generic):
     meds, data = generic
     tokenizer = Tokenizer.load(data / "state")
@@ -160,7 +186,7 @@ def _invariance(meds: Path, data: Path) -> tuple[int, int, int]:
     return same, len(cases), sum(map(len, cases))
 
 
-@pytest.mark.parametrize("spec", ["mimic", "generic"])
+@pytest.mark.parametrize("spec", ["mimic", "nwicu", "generic"])
 def test_decoding_is_invariant_on_tokenizer_output(spec, request):
     meds, data = request.getfixturevalue(spec)
     same, total, tokens = _invariance(meds, data)

@@ -1,0 +1,14 @@
+# NWICU MEDS 0.0.13 predicates for ETHOS (no MEDS-DEV predicates exist for NWICU). Written from NWICU's
+# metadata/codes.parquet only. Role names follow MEDS-DEV's MIMIC-IV predicates; ethos_* select the rows
+# ETHOS-ARES's transforms rewrite. Provenance: this repository; review before use.
+predicates:
+  hospital_admission: {code: {regex: "^HOSPITAL_ADMISSION//.*"}}
+  hospital_discharge: {code: {regex: "^HOSPITAL_DISCHARGE//.*"}}
+  ED_registration: {code: {regex: "^ED_REGISTRATION"}}
+  ED_discharge: {code: {regex: "^ED_OUT"}}
+  icu_admission: {code: {regex: "^ICU_ADMISSION//.*"}}
+  icu_discharge: {code: {regex: "^ICU_DISCHARGE//.*"}}
+  ethos_drop: {code: {regex: '^(PROCEDURE//START|PROCEDURE//END)'}}
+  ethos_lab: {code: {regex: '^LAB//'}}
+  ethos_diagnosis: {code: {regex: '^DIAGNOSIS//ICD//'}}
+  ethos_medication: {code: {regex: '^MEDICATION//'}}

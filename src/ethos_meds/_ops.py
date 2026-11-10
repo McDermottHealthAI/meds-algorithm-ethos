@@ -191,14 +191,17 @@ def select(spec: Mapping[str, Any], ctx: OpContext) -> pl.Expr:
     return pl.col(PRIMARY) & any_predicate_expr(ctx.predicates, names, code_column=RAW_CODE)
 
 
-def _field(name: str, spec: Mapping[str, Any] | str, groups: set[str]) -> pl.Expr:
-    """A named value for templates: a regex group, a column, the text value or the code, then rules."""
+def _field(name: str, spec: Mapping[str, Any] | str, groups: set[str], columns: Sequence[str] = ()) -> pl.Expr:
+    """A named value for templates: a regex group, a column, the text value or the code, then rules.
+
+    A column the dataset lacks reads as null, so templates over it are omitted.
+    """
     if isinstance(spec, str):
         spec = {"group": spec} if spec in groups else {"column": spec}
     if "group" in spec:
         col = pl.col(f"_g_{spec['group']}")
     elif "column" in spec:
-        col = pl.col(spec["column"]).cast(pl.String)
+        col = pl.col(spec["column"]).cast(pl.String) if spec["column"] in columns else pl.lit(None, pl.String)
     elif spec.get("text"):
         col = pl.col("text_value")
     else:
@@ -266,7 +269,7 @@ def op_rewrite(df: pl.DataFrame, spec, ctx: OpContext) -> pl.DataFrame:
                 pl.col("code").str.extract(pattern.pattern, pattern.groupindex[g]).alias(f"_g_{g}")
                 for g in groups
             )
-        d = d.with_columns(_field(name, f, groups) for name, f in fields.items())
+        d = d.with_columns(_field(name, f, groups, d.columns) for name, f in fields.items())
         for name, allowed in spec.get("keep", {}).items():
             d = d.filter(pl.col(name).is_in([str(v) for v in allowed]))
         tokens = pl.concat_list([_template(t) for t in spec["tokens"]])
@@ -288,7 +291,8 @@ def op_attributes(df: pl.DataFrame, spec, ctx: OpContext) -> pl.DataFrame:
 
     def fn(d: pl.DataFrame) -> pl.DataFrame:
         names = pl.concat_list(pl.col("code"), *[pl.lit(name) for name in columns])
-        texts = pl.concat_list(pl.col("text_value"), *[pl.col(c).cast(pl.String) for c in columns.values()])
+        texts = pl.concat_list(pl.col("text_value"), *[
+            pl.col(c).cast(pl.String) if c in d.columns else pl.lit(None, pl.String) for c in columns.values()])
         return explode_codes(d.with_columns(texts.alias("_texts")), names, "_texts").with_columns(
             pl.col("_texts").alias("text_value")
         ).select(df.columns + [IDX])

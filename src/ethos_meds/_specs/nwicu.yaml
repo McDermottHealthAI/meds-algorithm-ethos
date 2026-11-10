@@ -1,0 +1,63 @@
+description: >-
+  ETHOS-ARES's tokenization (as in mimic_iv.yaml) adapted to NWICU MEDS 0.0.13 (Northwestern ICU), a prototype
+  spec written from NWICU's metadata/codes.parquet only (no patient data was read). NWICU follows MEDS-MIMIC's
+  code layout for admissions, discharges, ICU stays, ED, ICD-10 diagnoses and labs; it has no DRG, transfer,
+  HCPCS or ICD procedure codes, so those ETHOS stages are absent. Category maps send NWICU's values to the
+  categories ETHOS-ARES's MIMIC maps produce (admission type, discharge location). Medications use ETHOS-ARES's
+  MIMIC drug-name-to-ATC map on the drug name before the first dose number: 75% of NWICU's administered
+  products map (by distinct product; unmapped products are dropped, as ETHOS drops unmapped MIMIC drugs).
+  Attributes from columns (insurance, marital status, race) are left out: their presence in NWICU was not
+  checked without reading data. Needs review before use (IMPLEMENTATION_REPORT.md).
+ops:
+  # Stage 1: filter_codes (ETHOS drops procedure-event starts/ends; NWICU has these codes, with no ICD procedures)
+  - {op: drop, predicate: ethos_drop}
+  # Stage 2: preprocessing
+  - {op: require_numeric, predicate: ethos_lab, apply_vocab: true}
+  - op: rewrite
+    predicate: hospital_admission
+    pattern: '^HOSPITAL_ADMISSION//(?P<admission_type>[^/]*)'
+    fields:
+      admission_type:
+        group: admission_type
+        rules:
+          - {when: {in: [EMERGENCY, URGENT, TRAUMA]}, then: EMERGENCY}
+          - {when: {in: [ELECTIVE, ELECTIVE-ROUTINE]}, then: SCHEDULED}
+        otherwise: OBSERVATION
+    tokens: [HOSPITAL_ADMISSION, 'ADMISSION_TYPE//{admission_type}']
+  - op: rewrite
+    predicate: hospital_discharge
+    pattern: '^HOSPITAL_DISCHARGE//(?P<location>.*)$'
+    fields:
+      location:
+        group: location
+        rules:
+          - {when: {in: [EXPIRED, EXPIRED - HOSPICE]}, then: DIED}
+          - {when: {in: [HOME OR SELF CARE, HOME WITH EQUIPMENT OR O2, HOME WITH OUTPATIENT SERVICES, PLANNED READMISSION - DISCHARGED TO HOME/SELF-CARE, GROUP HOME, SHELTER]}, then: HOME}
+          - {when: {equals: HOME WITH HOME HEALTH CARE}, then: HOME_HEALTH_CARE}
+          - {when: {in: [HOME WITH HOSPICE, INPATIENT HOSPICE]}, then: HOSPICE}
+          - {when: {in: [AGAINST MEDICAL ADVICE (AMA) OR ELOPEMENT, LEFT AGAINST MEDICAL ADVICE]}, then: AGAINST_ADVICE}
+          - {when: {in: [UNKNOWN, ED DISMISSED-NEVER ARRIVED]}, then: UNKNOWN}
+        otherwise: HEALTHCARE_FACILITY
+    tokens: [HOSPITAL_DISCHARGE, 'DISCHARGE_LOCATION//{location}']
+  # Stage 3: CodeCounter
+  - fit_counts
+  # Stage 4: LabData.make_quantiles (the 200 most frequent labs)
+  - {op: quantize, predicate: ethos_lab, top_n: 200, rank_prefix: 'LAB//'}
+  # Stage 5: preprocessing
+  - {op: death_before_discharge}
+  - {op: rewrite, predicate: ED_registration, tokens: [ED_REGISTRATION]}
+  - {op: rewrite, predicate: ED_discharge, tokens: [ED_OUT]}
+  # Stage 6: ICUStayData.process (SOFA omitted)
+  - op: rewrite
+    predicate: icu_admission
+    pattern: '^ICU_ADMISSION//(?P<careunit>.*)$'
+    tokens: [ICU_ADMISSION, 'ICU_TYPE//{careunit}']
+  - {op: rewrite, predicate: icu_discharge, tokens: [ICU_DISCHARGE]}
+  # Stage 7: Quantizator + transform_to_quantiles
+  - fit_quantiles
+  # Stage 8: preprocessing
+  - {op: icd, system: CM, predicate: ethos_diagnosis, pattern: '^DIAGNOSIS//ICD//(?P<version>\d+)//(?P<code>.+)$', raw_template: 'DIAGNOSIS//ICD//{version}//{code}'}
+  - op: atc
+    predicate: ethos_medication
+    pattern: '^MEDICATION//(?P<name>.+?)(?:\s+[0-9].*)?//(?:Confirmed|Applied)$'
+    raw_template: 'MEDICATION//{name}//Confirmed'

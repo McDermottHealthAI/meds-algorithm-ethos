@@ -251,3 +251,61 @@ def build_mimic_like_dataset(root: Path, *, seed: int = 0, n: tuple[int, int, in
     )
     (root / "predicates.yaml").write_text(MIMIC_LIKE_PREDICATES)
     return root / "meds", root / "predicates.yaml"
+
+
+def build_nwicu_like_dataset(root: Path, *, seed: int = 0, n: tuple[int, int, int] = (60, 10, 10)) -> Path:
+    """A synthetic dataset in NWICU MEDS 0.0.13's code formats (taken from its codes.parquet; no real data)."""
+    from datetime import datetime
+
+    rng = random.Random(seed)
+    root = Path(root)
+    admissions = ["EMERGENCY//INTENSIVE CARE", "ELECTIVE//SURGERY", "URGENT//MEDICINE", "ELECTIVE-ROUTINE//UNK"]
+    discharges = ["HOME OR SELF CARE", "EXPIRED", "SKILLED NURSING FACILITY OR SUBACUTE REHAB CARE",
+                  "HOME WITH HOME HEALTH CARE", "INPATIENT HOSPICE"]
+    labs = ["LAB//100001//mg/dL", "LAB//100002//mg/dL", "LAB//100006//%", "LAB//100004//mg/dL"]
+    meds = ["ACETAMINOPHEN 325 MG ORAL TAB", "HEPARIN (PORCINE) 5,000 UNIT/ML INJECTION SOLN",
+            "FUROSEMIDE 10 MG/ML INJECTION SOLN", "METOPROLOL TARTRATE 25 MG ORAL TAB", "BARIUM SULFATE 40 % SUSP"]
+    subject, assignments = 1, []
+    for split, count in zip(("train", "tuning", "held_out"), n, strict=True):
+        rows = []
+        for _ in range(count):
+            t = datetime(2020, 1, 1) + timedelta(days=rng.randrange(2000))
+
+            def add(code, when, value=None, subject=subject, rows=rows):
+                rows.append({"subject_id": subject, "time": when, "code": code, "numeric_value": value})
+
+            add(f"GENDER//{rng.choice('FMU')}", None)
+            add("MEDS_BIRTH", t - timedelta(days=365 * rng.randint(20, 90)))
+            for stay in range(rng.randint(1, 3)):
+                adm = t + timedelta(days=stay * rng.randint(20, 200))
+                dis = adm + timedelta(hours=rng.randint(30, 300))
+                if rng.random() < 0.5:
+                    add("ED_REGISTRATION", adm - timedelta(hours=3))
+                    add("ED_OUT", adm - timedelta(hours=1))
+                add(f"HOSPITAL_ADMISSION//{rng.choice(admissions)}", adm)
+                add("ICU_ADMISSION//MICU", adm + timedelta(hours=2))
+                for k in range(rng.randint(2, 6)):
+                    when = adm + timedelta(hours=3 + k * 5)
+                    add(rng.choice(labs), when, value=rng.uniform(0.5, 300.0))
+                    add(f"MEDICATION//{rng.choice(meds)}//{rng.choice(['Confirmed', 'Applied', 'Not Given'])}",
+                        when + timedelta(minutes=20))
+                    add(f"PROCEDURE//START//{rng.choice(['700206', '701036'])}", when + timedelta(minutes=30))
+                add("ICU_DISCHARGE//MICU", dis - timedelta(hours=4))
+                for _ in range(rng.randint(1, 3)):
+                    add(f"DIAGNOSIS//ICD//10//{rng.choice(_ICD10)}", dis)
+                died = rng.random() < 0.15
+                add(f"HOSPITAL_DISCHARGE//{'EXPIRED' if died else rng.choice(discharges)}", dis)
+                if died:
+                    add("MEDS_DEATH", dis)
+                    break
+            assignments.append({"subject_id": subject, "split": split})
+            subject += 1
+        frame = pl.DataFrame(rows, schema={"subject_id": pl.Int64, "time": pl.Datetime("us"), "code": pl.String,
+                                           "numeric_value": pl.Float32}).sort(
+            "subject_id", "time", nulls_last=False, maintain_order=True)
+        (root / "meds" / "data" / split).mkdir(parents=True, exist_ok=True)
+        frame.write_parquet(root / "meds" / "data" / split / "0.parquet")
+    (root / "meds" / "metadata").mkdir(parents=True, exist_ok=True)
+    pl.DataFrame(assignments, schema={"subject_id": pl.Int64, "split": pl.String}).write_parquet(
+        root / "meds" / "metadata" / "subject_splits.parquet")
+    return root / "meds"

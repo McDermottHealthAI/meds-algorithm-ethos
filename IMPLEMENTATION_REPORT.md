@@ -107,6 +107,12 @@
   `hospital_discharge`, `icu_admission`, `icu_discharge`, `ED_registration`, `ED_discharge` are used when
   defined, MEDS-DEV names). The MIMIC spec needs MEDS-DEV's MIMIC-IV predicates plus the `ethos_*` predicates in
   `_specs/mimic_iv_predicates.yaml` (composed by core through `additional_predicates_file`).
+- NWICU (MEDS 0.0.13): prototype spec `_specs/nwicu.yaml` with `_specs/nwicu_predicates.yaml` (no MEDS-DEV
+  predicates exist for NWICU), written from NWICU's `metadata/codes.parquet` only; category maps send NWICU's
+  admission types and discharge locations to ETHOS-ARES's MIMIC categories; ETHOS's MIMIC drug→ATC map covers
+  75% of NWICU's administered products by distinct product (unmapped ones are dropped, as ETHOS drops unmapped
+  MIMIC drugs); no DRG/transfer/HCPCS/ICD-procedure stages (NWICU lacks those codes); attributes from columns
+  left out (not checked without reading data). Select with `config_file=package:nwicu`. Needs review.
 - Predicate interpretation and derived features: a predicate selects the rows an ETHOS transform rewrites,
   evaluated on the row's original code and value (plain predicates and `or`); task predicates are only read by
   ACES. Derived features are ETHOS's tokens.
