@@ -1,0 +1,16 @@
+description: >-
+  The dataset-independent ETHOS-ARES core. MEDS static rows (time = null) and MEDS_BIRTH form the patient
+  context (age as two decile tokens); every numeric value becomes its code plus a train-fitted decile token
+  (Q1..Q10); ETHOS's role tokens are emitted for whichever role predicates the dataset predicates define
+  (MEDS-DEV names), with death placed before a same-time discharge; every other code is its own token.
+  Time-interval tokens and TIMELINE_END are always added.
+ops:
+  - {op: rewrite, predicate: hospital_admission, tokens: [HOSPITAL_ADMISSION], optional: true}
+  - {op: rewrite, predicate: hospital_discharge, tokens: [HOSPITAL_DISCHARGE], optional: true}
+  - {op: rewrite, predicate: icu_admission, tokens: [ICU_ADMISSION], optional: true}
+  - {op: rewrite, predicate: icu_discharge, tokens: [ICU_DISCHARGE], optional: true}
+  - {op: rewrite, predicate: ED_registration, tokens: [ED_REGISTRATION], optional: true}
+  - {op: rewrite, predicate: ED_discharge, tokens: [ED_OUT], optional: true}
+  - {op: death_before_discharge}
+  - {op: quantize, numeric_rows: true}
+  - fit_quantiles

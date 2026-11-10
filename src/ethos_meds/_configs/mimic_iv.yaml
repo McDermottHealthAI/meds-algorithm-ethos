@@ -1,0 +1,4 @@
+# ETHOS-ARES's MIMIC-IV tokenization (prototype spec) on MEDS-MIMIC data, with ETHOS-ARES's defaults otherwise.
+# Pass MEDS-DEV's MIMIC-IV predicates as external_predicates_file; the ethos_* feature predicates are added here.
+tokenization_file: ../_specs/mimic_iv.yaml
+additional_predicates_file: ../_specs/mimic_iv_predicates.yaml

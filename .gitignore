@@ -1,0 +1,15 @@
+__pycache__/
+.pytest_cache/
+.venv/
+*.egg-info/
+dist/
+build/
+runs/**/logs/
+runs/**/artifacts/
+runs/**/checkpoints/
+
+# Arguments and scheduler outputs are local run products.
+runs/**/command-args/
+
+# Locally built labeling environment (ethos_meds builds it in ~/.cache by default).
+src/ethos_meds/_aces_env/.venv/

@@ -1,0 +1,19 @@
+# Feature predicates for ETHOS-ARES's MIMIC-IV tokenization (mimic_iv.yaml), composed with MEDS-DEV's MIMIC-IV
+# predicates through ETHOSConfig.additional_predicates_file. Each names the rows one ETHOS-ARES transform
+# selects by code prefix in src/ethos/tokenize/mimic/preprocessors.py (ethos-ares@2d54383).
+predicates:
+  ethos_drop:  # configs/dataset/mimic.yaml stage 1, filter_codes
+    code: {regex: '^(INFUSION_|SUBJECT_WEIGHT_AT_INFUSION|Weight|Height|eGFR|PROCEDURE//START|PROCEDURE//END|MEDICATION//START//|SUBJECT_FLUID_OUTPUT//)'}
+  ethos_lab: {code: {regex: '^LAB//'}}
+  ethos_transfer: {code: {regex: '^TRANSFER_TO'}}
+  ethos_drg: {code: {regex: '^DRG'}}
+  ethos_hcpcs: {code: {regex: '^HCPCS//'}}
+  ethos_diagnosis: {code: {regex: '^DIAGNOSIS//ICD//'}}
+  ethos_procedure: {code: {regex: '^PROCEDURE'}}
+  ethos_medication: {code: {regex: '^MEDICATION'}}
+  ethos_fluid_output: {code: {regex: '^SUBJECT_FLUID_OUTPUT//'}}
+  ethos_bmi: {code: {regex: '^BMI'}}
+  ethos_acuity: {code: {regex: '^ACUITY'}}
+  ethos_simple_vitals: {code: {regex: '^(TEMPERATURE|HEART_RATE|RESPIRATORY_RATE|O2_SATURATION)'}}
+  ethos_pain: {code: {regex: '^PAIN'}}
+  ethos_blood_pressure: {code: {regex: '^Blood Pressure'}}

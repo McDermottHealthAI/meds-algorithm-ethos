@@ -1,0 +1,54 @@
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[project]
+name = "ethos-meds"
+version = "0.1.0"
+description = "Dataset-agnostic port of ETHOS-ARES (Enhanced Transformer for Health Outcome Simulation) to the MEDS algorithm contract."
+readme = "README.md"
+authors = [{name = "Matthew McDermott", email = "mattmcdermott8@gmail.com"}]
+
+requires-python = ">=3.12"
+dependencies = [
+  "pyyaml>=6",
+  "meds-algorithm[data]==0.4.0a5",
+  # The source implementation, pinned to the reviewed revision (not published on PyPI).
+  "ethos @ git+https://github.com/ipolharvard/ethos-ares@2d54383997318eb52f3d47b5969a66fc166b71ff",
+  # ACES (es-aces) genuinely conflicts with ETHOS-ARES's pins (meds==0.3.3 via meds_transforms==0.1.1,
+  # pyarrow==20.0.0), so task evaluation runs in a separate, locked environment this package builds with
+  # uv on first use (see src/ethos_meds/_aces_env/).
+  "uv>=0.8",
+]
+
+[project.optional-dependencies]
+orchestration = ["meds-algorithm[orchestration]==0.4.0a5"]
+# meds-evaluation is pinned to the version MEDS-DEV evaluates predictions with.
+test = ["meds-algorithm[conformance]==0.4.0a5"]
+
+[project.scripts]
+ethos-meds = "ethos_meds.__main__:main"
+
+# ETHOS-ARES is not on PyPI; it is a pinned direct reference (a PyPI-release blocker, see RELEASING.md).
+[tool.hatch.metadata]
+allow-direct-references = true
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/ethos_meds"]
+
+# Keep one editable source; copy only portable defaults into the installed wheel.
+[tool.hatch.build.targets.wheel.force-include]
+"configs/runs" = "ethos_meds/resources/runs"
+"algorithms" = "ethos_meds/resources/algorithms"
+
+[tool.hatch.build.targets.sdist]
+include = ["/src", "/configs/runs", "/algorithms", "/tests", "/scripts", "/docs", "/README.md", "/RELEASING.md", "/CHANGELOG.md", "/LICENSE*", "/pyproject.toml", "/uv.lock"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests", "src"]
+addopts = ["--doctest-modules", "--ignore=src/ethos_meds/_aces_env"]
+markers = [
+  "meds_dev: opt-in end-to-end execution through MEDS-DEV",
+  "real_data: opt-in MIMIC-IV demo end-to-end conformance",
+  "slow: integration tests that create isolated environments or run a full algorithm profile",
+]

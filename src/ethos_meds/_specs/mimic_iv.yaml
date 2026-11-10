@@ -1,0 +1,103 @@
+description: >-
+  ETHOS-ARES's MIMIC-IV tokenization (ethos-ares@2d54383 src/ethos/configs/dataset/mimic.yaml, transforms in
+  src/ethos/tokenize/mimic/preprocessors.py) as a prototype spec: the same stages in the same order with
+  ETHOS's literal maps and its apply_vocab flags, bound to MEDS-MIMIC rows through MEDS-DEV's MIMIC-IV predicates plus
+  mimic_iv_predicates.yaml. Omitted: the SOFA token (ETHOS reads it from a precomputed per-ICU-stay file keyed
+  by MIMIC stay ids). Rows ETHOS selects by prefix but MEDS-DEV MIMIC does not contain (ED-extension vitals,
+  pain, acuity, arrival transport) are bound anyway, so an ED-extension extract tokenizes as in ETHOS.
+columns: [insurance, marital_status, race, stay_id]
+static_attributes: [MARITAL, RACE, BMI]
+ops:
+  # Stage 1: filter_codes
+  - {op: drop, predicate: ethos_drop}
+  # Stage 2: preprocessing
+  - {op: require_numeric, predicate: ethos_lab, apply_vocab: true}
+  - op: rewrite
+    predicate: ethos_transfer
+    pattern: '^TRANSFER_TO//(?P<event_type>[^/]*)(//(?P<careunit>.*))?$'
+    keep: {event_type: [transfer, admit]}
+    apply_vocab: true
+    fields: {careunit: {group: careunit, default: UNKNOWN}}
+    tokens: ['TRANSFER//{careunit}']
+  - {op: attributes, predicate: hospital_admission, columns: {MARITAL_STATUS: marital_status, RACE: race}}
+  - op: categorize
+    prefix: RACE
+    output_prefix: RACE//
+    rules:
+      - {when: {in: [UNKNOWN, UNABLE TO OBTAIN, PATIENT DECLINED TO ANSWER]}, then: UNKNOWN}
+      - {when: {in: [NATIVE HAWAIIAN OR OTHER PACIFIC ISLANDER, AMERICAN INDIAN/ALASKA NATIVE, MULTIPLE RACE/ETHNICITY]}, then: OTHER}
+      - {when: {equals: SOUTH AMERICAN}, then: HISPANIC}
+      - {when: {equals: PORTUGUESE}, then: WHITE}
+      - {when: {contains_any: ['/', ' ']}, then: '{first_word}'}
+    priority: {RACE//OTHER: 1, RACE//UNKNOWN: 2}
+    apply_vocab: true
+  - {op: categorize, prefix: MARITAL_STATUS, output_prefix: MARITAL//, drop_null: true, apply_vocab: true}
+  - op: rewrite
+    predicate: ethos_drg
+    pattern: '^DRG//HCFA//(?P<drg_code>[^/]+)'
+    fields: {drg_code: {group: drg_code, integer: true}}
+    tokens: ['DRG//{drg_code}']
+    apply_vocab: true
+  - op: rewrite
+    prefix: HOSPITAL_ADMISSION
+    pattern: '^HOSPITAL_ADMISSION//(?P<admission_type>[^/]*)'
+    fields:
+      admission_type:
+        group: admission_type
+        rules:
+          - {when: {endswith: EMER.}, then: EMERGENCY}
+          - {when: {equals: URGENT}, then: EMERGENCY}
+          - {when: {in: [ELECTIVE, SURGICAL SAME DAY ADMISSION]}, then: SCHEDULED}
+        otherwise: OBSERVATION
+      insurance: {column: insurance}
+    tokens: [HOSPITAL_ADMISSION, 'ADMISSION_TYPE//{admission_type}', 'INSURANCE//{insurance}']
+  - op: discharges
+    predicate: hospital_discharge
+    diagnosis_predicate: ethos_diagnosis
+    pattern: '^HOSPITAL_DISCHARGE//(.*)$'
+    rules:
+      - {when: {in: [HEALTHCARE FACILITY, SKILLED NURSING FACILITY, REHAB, CHRONIC/LONG TERM ACUTE CARE, OTHER FACILITY]}, then: HEALTHCARE_FACILITY}
+      - {when: {is_null: true}, then: UNKNOWN}
+    ed_stay_column: stay_id
+  - {op: rewrite, predicate: ethos_hcpcs, tokens: ['{code}'], fields: {code: {}}, apply_vocab: true}
+  # Stage 3: CodeCounter
+  - fit_counts
+  # Stage 4: LabData.make_quantiles (the 200 most frequent labs)
+  - {op: quantize, predicate: ethos_lab, top_n: 200, rank_prefix: 'LAB//'}
+  # Stage 5: preprocessing
+  - {op: death_before_discharge}
+  - {op: quantize, predicate: ethos_fluid_output}
+  - {op: quantize, predicate: ethos_bmi, text_numeric: true, range: [10, 100], code: BMI}
+  - op: rewrite
+    predicate: ED_registration
+    fields: {transport: {text: true, rules: [{when: {equals: HELICOPTER}, then: OTHER}]}}
+    tokens: [ED_REGISTRATION, 'ED_TRANSPORT//{transport}']
+  - {op: integer_value, predicate: ethos_acuity}
+  - {op: quantize, predicate: ethos_simple_vitals, code_prefix: 'VITAL//'}
+  - op: text_numeric
+    predicate: ethos_pain
+    code: VITAL//PAIN
+    normalize: {lowercase: true, strip_chars: ' +"', strip_suffix: /10}
+    rules:
+      - {when: {regex: '-'}, then: '{range_midpoint}'}
+      - {when: {regex: 'crit|moaning'}, then: 10}
+      - {when: {regex: 'lot|all over|hurts|much'}, then: 8}
+      - {when: {in: ['yes', mild, moderate, 'y', pain, uncomfortable]}, then: 5}
+      - {when: {regex: 'little|not bad|some|discomfort'}, then: 2}
+      - {when: {regex: 's[lep]{3,4}|sedat|n\/a|resting'}, then: 0}
+      - {when: {in: ['no', no pain, ok, none, comfortable]}, then: 0}
+    range: [0, 10]
+  - {op: blood_pressure, predicate: ethos_blood_pressure}
+  # Stage 6: ICUStayData.process (SOFA omitted, see description)
+  - op: rewrite
+    predicate: icu_admission
+    pattern: '^ICU_ADMISSION//(?P<careunit>.*)$'
+    tokens: [ICU_ADMISSION, 'ICU_TYPE//{careunit}']
+  - {op: rewrite, predicate: icu_discharge, tokens: [ICU_DISCHARGE]}
+  # Stage 7: Quantizator + transform_to_quantiles
+  - fit_quantiles
+  # Stage 8: preprocessing
+  - {op: join_quantile, code: BMI}
+  - {op: icd, system: CM, predicate: ethos_diagnosis, pattern: '^DIAGNOSIS//ICD//(?P<version>\d+)//(?P<code>.+)$', raw_template: 'DIAGNOSIS//ICD//{version}//{code}'}
+  - {op: icd, system: PCS, predicate: ethos_procedure, pattern: '^PROCEDURE//ICD//(?P<version>\d+)//(?P<code>.+)$', raw_template: 'PROCEDURE//ICD//{version}//{code}'}
+  - {op: atc, predicate: ethos_medication, pattern: '^MEDICATION//(?P<name>.+)//Administered$', raw_template: 'MEDICATION//{name}//Administered'}

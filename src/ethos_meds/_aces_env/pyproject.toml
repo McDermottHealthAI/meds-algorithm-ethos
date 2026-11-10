@@ -1,0 +1,17 @@
+# Isolated task-evaluation environment for ethos_meds (see IMPLEMENTATION_REPORT.md, "Dependencies").
+# ACES genuinely conflicts with ETHOS-ARES's pins (meds==0.3.3, pyarrow==20.0.0), so ethos_meds builds this
+# locked environment with uv on first use and runs _aces_worker.py inside it as an external executable.
+# Trajectory labeling reuses MEDS-EIC-AR's ACES labeler (aces-to-meds-eic-ar) so results stay comparable.
+[project]
+name = "ethos-meds-aces-env"
+version = "1"
+requires-python = ">=3.12"
+dependencies = [
+  "aces-to-meds-eic-ar @ git+https://github.com/McDermottHealthAI/aces-to-meds-eic-ar.git@36ea1fb68d2be34b5d9d52b5f1ec6c2a1fe04fdf",
+  "aces-relaxations @ git+https://github.com/McDermottHealthAI/aces-relaxations.git@adf435787169047c6e0de662461b4c0d9932608e",
+  "es-aces==0.7.4",
+  "pyyaml>=6",
+]
+
+[tool.uv]
+package = false
