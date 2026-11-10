@@ -24,7 +24,7 @@ import numpy as np
 import polars as pl
 
 from ._decoding import DecodeTable, compare, retokenize
-from ._generation import generate, key_seed
+from ._generation import generate, key_seed  # noqa: F401 (key_seed seeds decoding)
 from ._tokenizer import Tokenizer
 
 PAYLOAD_FORMAT, PAYLOAD_VERSION = "ethos-trajectories", 1

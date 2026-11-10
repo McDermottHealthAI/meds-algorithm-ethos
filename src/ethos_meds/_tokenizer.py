@@ -15,8 +15,6 @@ from __future__ import annotations
 
 import json
 import pickle
-import shutil
-import tempfile
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import timedelta
@@ -109,17 +107,6 @@ class FittedState:
     static_prefixes: list[str] = field(default_factory=list)
     vocab: list[str] | None = None
     interval_estimates: dict[str, dict[str, float]] | None = None
-
-
-def _ordered_counts(frames: Iterable[pl.DataFrame]) -> dict[str, int]:
-    """ETHOS ``CodeCounter`` over all shards; ties broken by code so the order (and top-N) is deterministic."""
-    parts = [f.select(pl.col("code").value_counts()).unnest("code") for f in frames]
-    if not parts:
-        return {}
-    total = pl.concat(parts).group_by("code").agg(pl.col("count").sum()).sort(
-        ["count", "code"], descending=[True, False]
-    )
-    return dict(zip(total["code"].to_list(), total["count"].to_list(), strict=True))
 
 
 class Tokenizer:
@@ -247,75 +234,81 @@ class Tokenizer:
                     subject[prefix] = {"code": [code], "time": [None]}
         return {s: {p: v[p] for p in prefixes} for s, v in data.items()}  # ETHOS keeps prefixes sorted
 
-    # ---- fitting -------------------------------------------------------------------------------------
+    # ---- fitting (driven shard by shard from _preprocess.py) -------------------------------------------
 
-    def fit(self, train: list[pl.DataFrame], work: Path) -> list[pl.DataFrame]:
-        """Fit every statistic on the prepared training shards; return their final (post-ops) frames."""
-        frames = train
-        for ops, fit_op in self._segments():
-            for op in ops:
-                if op["op"] not in FIT_OPS:
-                    frames = [self._apply(f, op) for f in frames]
-            if fit_op == "fit_counts":
-                self.state.counts = _ordered_counts(frames)
-            elif fit_op == "fit_quantiles":
-                self.state.quantiles = self._fit_quantiles(frames, work)
-                frames = [self._apply(f, {"op": "fit_quantiles"}) for f in frames]
-        if any(f.filter(pl.col("code").str.starts_with(QUANTILE_MARKER)).height for f in frames):
-            raise ValueError("Quantile markers remain after the ops; the spec needs a fit_quantiles op after them")
-        static = pl.concat([f.filter(self._is_static()) for f in frames])
-        prefixes = set(static.select(static_prefix(pl.col("code"))).to_series().to_list())
-        self.state.static_prefixes = sorted(prefixes)
-        timelines = [self.timeline(f) for f in frames]
-        self.state.interval_estimates = self._fit_intervals(timelines, work)
-        self.state.vocab = self._fit_vocab(frames, timelines)
-        return frames
+    def apply_segment(self, df: pl.DataFrame, ops) -> pl.DataFrame:
+        for op in ops:
+            if op["op"] not in FIT_OPS:
+                df = self._apply(df, op)
+        return df
 
-    def _fit_quantiles(self, frames: list[pl.DataFrame], work: Path) -> dict[str, list[float]]:
-        directory = Path(tempfile.mkdtemp(dir=work))
-        paths = []
-        for i, frame in enumerate(frames):
-            path = directory / f"{i}.parquet"
-            Quantizator(frame, code_prefixes=[QUANTILE_MARKER]).write_parquet(path)
-            paths.append(path)
-        Quantizator.agg(in_fps=paths, out_fp=directory / "q.json", num_quantiles=self.num_quantiles)
-        quantiles = json.loads((directory / "q.json").read_text())
-        shutil.rmtree(directory)
-        return {code: [float(v) for v in values if v is not None] for code, values in quantiles.items()}
+    @staticmethod
+    def shard_counts(df: pl.DataFrame) -> pl.DataFrame:
+        """ETHOS ``CodeCounter`` on one shard (reduced by ``reduce_counts``)."""
+        return df.select(pl.col("code").value_counts()).unnest("code")
 
-    def _fit_intervals(self, timelines: list[pl.DataFrame], work: Path) -> dict[str, dict[str, float]]:
-        directory = Path(tempfile.mkdtemp(dir=work))
-        paths = []
-        for i, frame in enumerate(t for t in timelines if not t.is_empty()):
-            path = directory / f"{i}.parquet"
-            IntervalEstimator(frame, time_intervals_spec=TIME_INTERVALS_SPEC).write_parquet(path)
-            paths.append(path)
+    @staticmethod
+    def reduce_counts(parts: Iterable[pl.DataFrame]) -> dict[str, int]:
+        """Counts over all shards, ordered by count then code so the order (and top-N) is deterministic."""
+        parts = [p for p in parts if not p.is_empty()]
+        if not parts:
+            return {}
+        total = pl.concat(parts).group_by("code").agg(pl.col("count").sum()).sort(
+            ["count", "code"], descending=[True, False]
+        )
+        return dict(zip(total["code"].to_list(), total["count"].to_list(), strict=True))
+
+    def fit_quantiles(self, shard_values: list[Path], work: Path) -> None:
+        """ETHOS ``Quantizator.agg`` over per-shard ``Quantizator`` outputs (``shard_quantile_values``)."""
+        out = work / "quantiles.json"
+        if shard_values:
+            Quantizator.agg(in_fps=shard_values, out_fp=out, num_quantiles=self.num_quantiles)
+            values = json.loads(out.read_text())
+        else:
+            values = {}
+        self.state.quantiles = {c: [float(v) for v in vs if v is not None] for c, vs in values.items()}
+
+    @staticmethod
+    def shard_quantile_values(df: pl.DataFrame, path: Path) -> Path:
+        Quantizator(df, code_prefixes=[QUANTILE_MARKER]).write_parquet(path)
+        return path
+
+    def static_prefixes_of(self, df: pl.DataFrame) -> set[str]:
+        return set(df.filter(self._is_static()).select(static_prefix(pl.col("code"))).to_series().to_list())
+
+    def static_codes_of(self, df: pl.DataFrame) -> set[str]:
+        return set(df.filter(self._is_static())["code"].to_list())
+
+    @staticmethod
+    def shard_intervals(timeline: pl.DataFrame, path: Path) -> Path | None:
+        if timeline.is_empty():
+            return None
+        IntervalEstimator(timeline, time_intervals_spec=TIME_INTERVALS_SPEC).write_parquet(path)
+        return path
+
+    def fit_intervals(self, paths: list[Path], work: Path) -> None:
+        paths = [p for p in paths if p is not None]
         if not paths:
-            shutil.rmtree(directory)
-            return {"mean": {}}
-        IntervalEstimator.agg(in_fps=paths, out_fp=directory / "i.json")
-        estimates = json.loads((directory / "i.json").read_text())
-        shutil.rmtree(directory)
-        return estimates
+            self.state.interval_estimates = {"mean": {}}
+            return
+        IntervalEstimator.agg(in_fps=paths, out_fp=work / "intervals.json")
+        self.state.interval_estimates = json.loads((work / "intervals.json").read_text())
 
-    def _fit_vocab(self, frames: list[pl.DataFrame], timelines: list[pl.DataFrame]) -> list[str]:
+    def fit_vocab(self, static_codes: set[str], timeline_counts: dict[str, int]) -> None:
         """ETHOS order: sorted static codes (without MEDS_BIRTH), then timeline codes by train count.
 
         Additions so every split tokenizes without unknown-token errors: ``<PREFIX>//UNKNOWN`` for every static
         prefix, ``MEDS_BIRTH//UNKNOWN`` and ``Q1..Qn`` (ETHOS's age tokens) when birth is a static prefix.
         """
-        static_codes = set()
-        for frame in frames:
-            static_codes |= set(frame.filter(self._is_static())["code"].to_list())
-        static_codes.discard(BIRTH)
+        static_codes = set(static_codes) - {BIRTH}
         for prefix in self.state.static_prefixes:
             static_codes.add(UNKNOWN_BIRTH if prefix == BIRTH else f"{prefix}//UNKNOWN")
         vocab = Vocabulary()
         vocab.add_words(sorted(static_codes))
         if BIRTH in self.state.static_prefixes:
             vocab.add_words([f"Q{i}" for i in range(1, self.num_quantiles + 1)])
-        vocab.add_words(list(_ordered_counts(timelines)))
-        return list(vocab)
+        vocab.add_words(list(timeline_counts))
+        self.state.vocab = list(vocab)
 
     # ---- persistence ---------------------------------------------------------------------------------
 
@@ -346,36 +339,15 @@ class Tokenizer:
         )
 
 
-def write_ethos_split(
-    tokenizer: Tokenizer, frames: list[pl.DataFrame], subjects: list[int], directory: Path
-) -> list[pl.DataFrame]:
-    """Write one split in ETHOS-ARES's tokenized-dataset layout; return its timeline frames.
-
-    Layout read by ETHOS's ``TimelineDataset``: ``<i>.safetensors`` shards (ETHOS ``tensorize``),
-    ``vocab_t<N>.csv``, ``static_data.pickle`` and ``interval_estimates.json``; plus ``quantiles.json``.
-    """
-    from ._timeline import tensorize
-
+def write_split_metadata(tokenizer: Tokenizer, static: dict, directory: Path) -> None:
+    """The non-shard files of ETHOS-ARES's tokenized-dataset layout (read by ETHOS's ``TimelineDataset``):
+    ``vocab_t<N>.csv``, ``static_data.pickle``, ``interval_estimates.json`` and ``quantiles.json``."""
     directory.mkdir(parents=True, exist_ok=True)
-    vocab = Vocabulary(tokenizer.state.vocab)
-    vocab.dump(directory)
+    Vocabulary(tokenizer.state.vocab).dump(directory)
     (directory / "interval_estimates.json").write_text(json.dumps(tokenizer.state.interval_estimates))
     (directory / "quantiles.json").write_text(json.dumps(tokenizer.state.quantiles or {}))
-    static = {}
-    timelines = []
-    for i, frame in enumerate(frames):
-        timeline = tokenizer.timeline(frame)
-        timelines.append(timeline)
-        tensorize(timeline, directory / f"{i}.safetensors", vocab)
-    for frame in frames:
-        shard_subjects = frame["subject_id"].unique().to_list()
-        static.update(tokenizer.static_data(frame, shard_subjects))
-    for subject in subjects:  # Subjects whose every event was filtered still get a (fully unknown) context.
-        if subject not in static:
-            static.update(tokenizer.static_data(frames[0].head(0), [subject]))
     with (directory / "static_data.pickle").open("wb") as f:
         pickle.dump(static, f)
-    return timelines
 
 
 def read_meds_split(meds_dir: Path, split: str) -> list[Path]:

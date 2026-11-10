@@ -63,8 +63,9 @@ class ETHOSConfig(NNConfig):
     max_new_tokens: int = 10000
     generation_batch_size: int = 512
 
-    # --- Execution -----------------------------------------------------------------------------------
+    # --- Execution (does not change results) ----------------------------------------------------------
     device: str = "auto"  # "auto" (cuda when available), "cpu", "cuda" or "cuda:<n>"
+    preprocess_workers: int = 1  # processes tokenizing shards in parallel
 
     @property
     def effective_n_embd(self) -> int:
@@ -84,7 +85,7 @@ class ETHOSConfig(NNConfig):
         positive = (
             "num_quantiles", "decode_sources_per_signature", "n_positions", "n_layer", "n_head", "n_embd",
             "gradient_accumulation_steps", "max_iters", "eval_interval", "n_samples", "max_new_tokens",
-            "generation_batch_size",
+            "generation_batch_size", "preprocess_workers",
         )
         for name in positive:
             if getattr(self, name) < 1:

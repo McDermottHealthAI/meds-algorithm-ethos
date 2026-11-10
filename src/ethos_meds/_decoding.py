@@ -43,33 +43,47 @@ ANCHOR_CODE = "__ETHOS_MEDS_HISTORY_END__"
 _QUANTILE = re.compile(r"^Q\d+$")
 
 
-def build_decode_table(tokenizer: Tokenizer, raw: list[pl.DataFrame], final: list[pl.DataFrame], k: int) -> pl.DataFrame:
-    """Signature -> sampled training source rows, from prepared (``raw``) and post-op (``final``) train shards."""
-    extra = [c for c in tokenizer.spec.columns if c in raw[0].columns] if raw else []
-    groups = []
-    for frame in final:
-        events = frame.filter(~tokenizer._is_static()).sort(["subject_id", "time"], maintain_order=True)
-        if events.is_empty():
-            continue
-        run = (pl.col(SRC) != pl.col(SRC).shift(1)).fill_null(True).cum_sum()
-        groups.append(events.with_columns(run.alias("_run")).group_by("_run", maintain_order=True).agg(
-            pl.col(SRC).first(), pl.col("code").alias("signature")
-        ))
-    if not groups:
-        return pl.DataFrame(schema={"signature": pl.List(pl.String), "n_sources": pl.UInt32})
-    signatures = pl.concat(groups).drop("_run")
-    sources = pl.concat([r.select(SRC, *BASE_COLUMNS[2:], *extra) for r in raw])
-    table = signatures.join(sources, on=SRC, how="left")
-    vocab = set(tokenizer.state.vocab or ())
-    table = table.filter(pl.col("signature").list.eval(pl.element().is_in(list(vocab))).list.all())
+def decode_table_part(tokenizer: Tokenizer, raw: pl.DataFrame, final: pl.DataFrame, k: int) -> pl.DataFrame:
+    """One training shard's contribution: per signature, its ``k`` sources with the smallest source-id hash.
+
+    ``raw``: the shard's prepared rows; ``final``: the same rows after every op. ``finalize_decode_table``
+    merges parts exactly (the global ``k`` smallest hashes are among the parts' ``k`` smallest).
+    """
+    extra = [c for c in tokenizer.spec.columns if c in raw.columns]
+    events = final.filter(~tokenizer._is_static()).sort(["subject_id", "time"], maintain_order=True)
+    if events.is_empty():
+        return pl.DataFrame()
+    run = (pl.col(SRC) != pl.col(SRC).shift(1)).fill_null(True).cum_sum()
+    signatures = events.with_columns(run.alias("_run")).group_by("_run", maintain_order=True).agg(
+        pl.col(SRC).first(), pl.col("code").alias("signature")
+    ).drop("_run")
+    table = signatures.join(raw.select(SRC, *BASE_COLUMNS[2:], *extra), on=SRC, how="left")
+    if tokenizer.state.vocab is not None:
+        vocab = list(tokenizer.state.vocab)
+        table = table.filter(pl.col("signature").list.eval(pl.element().is_in(vocab)).list.all())
     return (
-        table.with_columns(
-            pl.len().over("signature").alias("n_sources"),
-            pl.col(SRC).hash(17).rank("ordinal").over("signature").alias("_rank"),
-        )
+        table.with_columns(pl.col(SRC).hash(17).alias("_h"), pl.len().over("signature").alias("_n"))
+        .with_columns(pl.col("_h").rank("ordinal").over("signature").alias("_rank"))
         .filter(pl.col("_rank") <= k)
-        .sort("signature", "_rank")
         .drop("_rank")
+    )
+
+
+def finalize_decode_table(parts: list[pl.DataFrame], k: int) -> pl.DataFrame:
+    """Merge per-shard parts into the decoding table (signature -> up to ``k`` training source rows)."""
+    parts = [p for p in parts if not p.is_empty()]
+    if not parts:
+        return pl.DataFrame(schema={"signature": pl.List(pl.String), "n_sources": pl.UInt32})
+    table = pl.concat([p.with_columns(pl.lit(i).alias("_part")) for i, p in enumerate(parts)], how="diagonal_relaxed")
+    totals = table.group_by("signature", "_part").agg(pl.col("_n").first()).group_by("signature").agg(
+        pl.col("_n").sum().cast(pl.UInt32).alias("n_sources"))
+    return (
+        table.with_columns(pl.col("_h").rank("ordinal").over("signature").alias("_rank"))
+        .filter(pl.col("_rank") <= k)
+        .drop("_rank", "_n", "_part")
+        .join(totals, on="signature", how="left")
+        .sort("signature", "_h")
+        .drop("_h")
     )
 
 
@@ -416,6 +430,6 @@ def compare(generated: Sequence[str], stop_reason: str, retokenized: Sequence[st
 
 
 __all__ = [
-    "ANCHOR_CODE", "DecodeTable", "NON_EVENT_TOKENS", "PRIMARY", "build_decode_table", "compare",
+    "ANCHOR_CODE", "DecodeTable", "NON_EVENT_TOKENS", "PRIMARY", "decode_table_part", "finalize_decode_table", "compare",
     "comparable_tokens", "interval_duration_us", "retokenize",
 ]

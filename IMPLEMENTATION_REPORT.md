@@ -70,7 +70,8 @@
 | `DiagnosesData`, `ProcedureData` (ICD-9→10, hierarchical ICD-10-CM/PCS) | ported (used unchanged after canonicalization) | `op_icd` | — |
 | `MedicationData.convert_to_atc` (MIMIC drug-name map) | ported (used unchanged) | `op_atc` | bound to ETHOS's bundled MIMIC drug map; other datasets need their own map (limitation) |
 | `ICUStayData.process` | adapted | `rewrite` ops in `mimic_iv.yaml` | SOFA token omitted: needs ETHOS's precomputed per-MIMIC-stay file |
-| `inference/inference.spawn_inference_worker`, `get_next_token` | adapted | `_generation.Sampler` | same algorithm with per-key seeded generators; task-independent stopping (decision above) |
+| `inference/inference.spawn_inference_worker`, `get_next_token` | adapted | `_generation.Sampler` | same step rule and sliding window; draws by inverse CDF from a per-(key, sample) uniform stream, so equal-length prompts of several keys share forward passes without changing any sample; task-independent stopping (decision above) |
+| `tokenize/run_tokenization.py` stage driver (per-shard map + `agg`) | adapted | `_preprocess.py` | same shard-wise fit/reduce structure, bounded memory, optional worker processes (`preprocess_workers`) |
 | task datasets (`hospital_mortality`, `readmission`, ICU, ED tasks) and `metrics.py` | omitted | — | tasks come from ACES criteria under the contract; MEDS-DEV evaluates |
 | ARES explanations, notebooks, figures | omitted | — | analysis, not part of the prediction lifecycle |
 | MIMIC MEDS extraction (`scripts/meds/mimic`) | omitted | — | the contract's input is any MEDS dataset; its codes match MEDS-MIMIC (checked) |
@@ -162,7 +163,7 @@
 
 | Suite/run | Exact command | Pass/skip counts | Coverage/result |
 |---|---|---|---|
-| Local | `uv run pytest -rs` | 42 passed, 2 skipped (both: MEDS-DEV / real-data tiers not selected; `-m` not given) | every requested key, label-blind rerun identical, canaries absent; grammar, SCOPE, tokenization, invariance and config tests pass |
+| Local | `uv run pytest -rs` | 44 passed, 2 skipped (both: MEDS-DEV / real-data tiers not selected; `-m` not given) | every requested key, label-blind rerun identical, canaries absent; grammar, SCOPE, tokenization, invariance and config tests pass |
 | MEDS-DEV | `uv run pytest -m meds_dev -rs` | not run | pending: provisions MEDS-DEV and installs this package with its private labeling dependencies |
 | MIMIC-IV demo | `uv run pytest -m real_data -rs` | not run | awaiting the pre-demo human review |
 | Full target dataset (name/revision: not selected) | not run | not run | awaiting the demo review and a task bundle |

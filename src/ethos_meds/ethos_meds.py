@@ -38,7 +38,8 @@ TRAJECTORIES_FORMAT = ("ethos-trajectories", 1)
 PREDICTIONS_FORMAT = ("ethos-predictions", 1)
 # Settings that only shape sampling: a pretrained model may be sampled with other values (validate_inputs).
 GENERATION_FIELDS = frozenset(
-    {"n_samples", "temperature", "do_sample", "max_new_tokens", "generation_batch_size", "device"}
+    {"n_samples", "temperature", "do_sample", "max_new_tokens", "generation_batch_size", "device",
+     "preprocess_workers"}
 )
 
 
@@ -136,7 +137,8 @@ class ETHOS(ZeroShotMaterializedAlgorithm):
         from ._preprocess import preprocess
 
         preprocess(Path(request.meds_dir), request.predicates_file, self.config.tokenization_file,
-                   self.config.num_quantiles, self.config.decode_sources_per_signature, request.output.directory)
+                   self.config.num_quantiles, self.config.decode_sources_per_signature, request.output.directory,
+                   workers=self.config.preprocess_workers)
         return PayloadMetadata(*DATA_FORMAT)
 
     def pretrain(self, request: PretrainRequest) -> PayloadMetadata:

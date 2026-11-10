@@ -1,7 +1,7 @@
 """ETHOS's model and this port's sampling loop on the raw grammar (no MEDS), across many sliding windows.
 
 ETHOS-ARES's ``GPT2LMNoBiasModel`` is trained in-process on windows of a concatenated grammar stream, then
-sampled with ``ethos_meds._generation.Sampler`` with an 8-token window, a 2-token static context and a 50-token
+sampled with ``ethos_meds._generation.Sampler`` with a 10-token window, a 2-token static context and a 50-token
 budget: every sample slides the window ~40 times (the context must survive every slide). Greedy decoding must
 be fully grammar-valid, sampling almost always valid, and the permuted grammar must reject the output.
 """
@@ -54,12 +54,12 @@ def _sampler(model, do_sample: bool) -> Sampler:
 def test_sliding_window_generation_stays_grammar_valid():
     model = _model()
     prompt = Prompt(CONTEXT, [2, 3, 4, 5, 1, 6], None)  # inside program B
-    greedy = _sampler(model, do_sample=False).sample(prompt, 3, th.Generator().manual_seed(0))
+    greedy = _sampler(model, do_sample=False).sample(prompt, 3, 0)
     for sample in greedy:
         fsm = GrammarFSM()
         fsm.walk(prompt.timeline)
         assert len(sample.tokens) == 50 and fsm.walk(sample.tokens) == 50, sample.tokens
-    sampled = _sampler(model, do_sample=True).sample(prompt, 20, th.Generator().manual_seed(1))
+    sampled = _sampler(model, do_sample=True).sample(prompt, 20, 100)
     valid = 0
     for sample in sampled:
         fsm = GrammarFSM()
@@ -72,9 +72,13 @@ def test_sliding_window_generation_stays_grammar_valid():
     assert alt.walk([*prompt.timeline, *greedy[0].tokens]) < len(prompt.timeline) + 50
 
 
-def test_sampling_is_reproducible_per_generator_seed():
+def test_samples_depend_only_on_their_row_seed():
+    """Same seeds give the same samples; batching rows of several prompts together changes nothing."""
     model = _model()
-    prompt = Prompt(CONTEXT, [9, 10, 11], None)
-    first = _sampler(model, True).sample(prompt, 4, th.Generator().manual_seed(7))
-    second = _sampler(model, True).sample(prompt, 4, th.Generator().manual_seed(7))
-    assert [s.tokens for s in first] == [s.tokens for s in second]
+    a, b = Prompt(CONTEXT, [9, 10, 11], None), Prompt(CONTEXT, [6, 7, 8], None)
+    alone = _sampler(model, True).sample_rows([a] * 3, [7, 8, 9]) + _sampler(model, True).sample_rows([b] * 2, [1, 2])
+    batched = _sampler(model, True)
+    batched.batch_size = 5
+    together = batched.sample_rows([a, a, a, b, b], [7, 8, 9, 1, 2])
+    assert [s.tokens for s in alone] == [s.tokens for s in together]
+    assert [s.tokens for s in _sampler(model, True).sample_rows([a], [7])] == [alone[0].tokens]
