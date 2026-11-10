@@ -35,7 +35,8 @@ uv run ethos-meds preprocess_data --profile zero_shot_materialized external_meds
     output_data_dir=run/data config_file=package:mimic_iv
 ```
 
-See [IMPLEMENTATION_REPORT.md](IMPLEMENTATION_REPORT.md) for the source-element ledger, decisions and deviations.
+See [IMPLEMENTATION_REPORT.md](IMPLEMENTATION_REPORT.md) for the source-element ledger, decisions and deviations, and
+[docs/ETHOS_vs_MEICAR.md](docs/ETHOS_vs_MEICAR.md) for every difference from MEDS-EIC-AR.
 
 ## Python API and named command
 
