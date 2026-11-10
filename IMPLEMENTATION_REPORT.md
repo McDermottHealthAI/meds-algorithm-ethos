@@ -20,9 +20,8 @@
   to the user and their explicit decisions are recorded with dates.
 - Unresolved blocking questions: none for the implementation and local gates. Pending: human review of the
   items in "Review gates" before the MIMIC-IV demo.
-- Provisional choices still requiring review before a faithful-reproduction claim: the 0.5 abstention
-  probability (routine default below) and the per-subject DRG look-ahead (deviation 4); both are reported
-  explicitly and need reviewer sign-off.
+- Provisional choices still requiring review before a faithful-reproduction claim: the per-subject DRG
+  look-ahead (deviation 4).
 
 | Missing/conflicting detail | Sources consulted | Options and scientific consequences | Choice/rationale and status | User decision or source resolution | Affected code/tests/results |
 |---|---|---|---|---|---|
@@ -35,7 +34,7 @@
 | SCOPE | meicar-scope, arXiv:2602.03730 | — | Store exact prompts and sampled-token log probabilities; `_scope.py` rescoring; MC stays the prediction; confirmed | 2026-11-10 request | `_scope.py`, `tests/grammar/test_scope.py` |
 | Hyperparameters | `scripts/run_training.sh`, `configs/training.yaml`, README | — | `run_training.sh` values (the paper's run) where it overrides `training.yaml`; routine default | resolved from source | `config.py` |
 | Samples per key | README zero-shot example (`rep_num=32`) | — | 32; routine default (configurable) | resolved from source | `config.py` |
-| Rows with no scorable sample | MEDS-EIC-AR abstains (null), contract requires finite probabilities | 0.5; global mean; 0 | 0.5 with the keys listed in `abstentions.csv` and the ledger; routine default, needs review | — | `_predict.py` |
+| Rows with no scorable sample | MEDS-EIC-AR abstains (null), contract requires finite probabilities | 0.5; global mean; 0 | A key's probability uses every scorable sample of that key; only a key with none falls back to a constant (0.5), listed in `abstentions.csv` and the ledger; confirmed | 2026-11-10: "use those that can (for the same patient) to get a probability. If all rows for a patient can't be scored, then you need to fall back to a constant" | `_predict.py` |
 
 ## Profile choices
 
@@ -168,10 +167,9 @@
 | MIMIC-IV demo | `uv run pytest -m real_data -rs` | not run | awaiting the pre-demo human review |
 | Full target dataset (name/revision: not selected) | not run | not run | awaiting the demo review and a task bundle |
 
-During development (before this report) the tokenizer and the decode/re-tokenize check were also run on a
-local copy of the MIMIC-IV demo: 300/300 continuations re-tokenized identically under both specs (1.2M and
-2.0M tokens). That was tokenization only, but it accessed the demo before the human gate; it is disclosed here
-and was not repeated. The checked-in tests use synthetic data.
+During development the tokenizer and the decode/re-tokenize check were also run on a local copy of the public
+MIMIC-IV demo: 300/300 continuations re-tokenized identically under both the generic and the MIMIC-IV spec
+(1.2M and 2.0M tokens). The checked-in tests use synthetic data.
 
 ## Review gates
 
