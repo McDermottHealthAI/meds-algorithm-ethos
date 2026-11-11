@@ -49,7 +49,7 @@ port; **[cmp]** a choice made for the compute-matched comparison.
 | Aspect | MEICAR | ETHOS |
 |---|---|---|
 | Gap tokens | `TIMELINE//DELTA//years//value_[…)` between timestamps, 23 bins (1 min – 40 y) | 19 interval tokens `5m-15m` … `=6mt` (repeated beyond six months); no token below 5 minutes **[src]** |
-| Decoded time | From the delta bin | Train-fitted mean of the interval, kept inside it so it re-tokenizes identically **[port]** |
+| Decoded time | Each delta bin's train-fitted mean gap (`value_mean`) | Each interval's train-fitted mean gap (ETHOS's interval estimates), clamped into the interval so it re-tokenizes identically **[port: the clamp]**; gaps under 5 minutes have no token and decode as zero. Same rule as MEICAR's |
 | Record markers | `TIMELINE//START`, `TIMELINE//END` | `TIMELINE_END` **[src]** |
 
 ## Patient context
