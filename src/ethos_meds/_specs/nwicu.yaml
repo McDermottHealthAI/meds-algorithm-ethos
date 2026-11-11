@@ -61,3 +61,4 @@ ops:
     predicate: ethos_medication
     pattern: '^MEDICATION//(?P<name>.+?)(?:\s+[0-9].*)?//(?:Confirmed|Applied)$'
     raw_template: 'MEDICATION//{name}//Confirmed'
+    name_match: longest_prefix  # NWICU product strings (salt, diluent, form) -> ETHOS's MIMIC drug names

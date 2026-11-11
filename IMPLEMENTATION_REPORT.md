@@ -109,9 +109,12 @@
   `_specs/mimic_iv_predicates.yaml` (composed by core through `additional_predicates_file`).
 - NWICU (MEDS 0.0.13): prototype spec `_specs/nwicu.yaml` with `_specs/nwicu_predicates.yaml` (no MEDS-DEV
   predicates exist for NWICU), written from NWICU's `metadata/codes.parquet` only; category maps send NWICU's
-  admission types and discharge locations to ETHOS-ARES's MIMIC categories; ETHOS's MIMIC drug→ATC map covers
-  75% of NWICU's administered products by distinct product (unmapped ones are dropped, as ETHOS drops unmapped
-  MIMIC drugs); no DRG/transfer/HCPCS/ICD-procedure stages (NWICU lacks those codes); attributes from columns
+  admission types and discharge locations to ETHOS-ARES's MIMIC categories; ETHOS's MIMIC drug→ATC map keys on bare
+  drug names, while NWICU names products (`NOREPINEPHRINE BITARTRATE-D5W 4 MG/250 ML ...`), so the spec sets the
+  `atc` op's `name_match: longest_prefix`: each product maps through its longest leading run of words that the
+  map knows. This covers 3,229 of 3,625 distinct products (89%; exact names cover 2,668, 74%; e.g. vancomycin 24/24
+  vs 10/24, heparin 19/20 vs 3/20). Unmapped products are dropped, as ETHOS drops unmapped MIMIC drugs. The MIMIC
+  spec keeps ETHOS's exact matching; no DRG/transfer/HCPCS/ICD-procedure stages (NWICU lacks those codes); attributes from columns
   left out (not checked without reading data). Select with `config_file=package:nwicu`. Needs review.
 - Predicate interpretation and derived features: a predicate selects the rows an ETHOS transform rewrites,
   evaluated on the row's original code and value (plain predicates and `or`); task predicates are only read by

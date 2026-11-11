@@ -534,23 +534,54 @@ def op_icd(df: pl.DataFrame, spec, ctx: OpContext) -> pl.DataFrame:
     return module.process_icd10(df, vocab=ctx.vocab)
 
 
+def _longest_known_prefix(name: str, known: set[str]) -> str | None:
+    words = [w for w in re.split(r"[\s\-/,]+", name.lower()) if w]
+    for k in range(len(words), 0, -1):
+        for joined in (" ".join(words[:k]), "-".join(words[:k])):
+            if joined in known:
+                return joined
+    return None
+
+
 def op_atc(df: pl.DataFrame, spec, ctx: OpContext) -> pl.DataFrame:
     """ETHOS ``MedicationData.convert_to_atc``: drug names to hierarchical ATC tokens.
 
     Selected rows are canonicalized to ETHOS's ``MEDICATION//<name>//Administered`` form (``pattern`` captures
     ``name``), then ETHOS-ARES's function runs with its bundled MIMIC drug-name-to-ATC map.
+
+    ``name_match: longest_prefix`` (for product strings unlike MIMIC's drug names, e.g. NWICU's
+    ``NOREPINEPHRINE BITARTRATE-D5W 4 MG/250 ML``) replaces each captured name with its longest leading run of
+    words (split on spaces, ``-``, ``/`` and ``,``) that ETHOS's map knows, joined by spaces or by ``-``; names
+    with no known prefix are kept as they are (and dropped by ETHOS, as before). The default, ``exact``, is
+    ETHOS-ARES's own behavior.
+
+    >>> _longest_known_prefix("NOREPINEPHRINE BITARTRATE-D5W 4 MG", {"norepinephrine bitartrate"})
+    'norepinephrine bitartrate'
+    >>> _longest_known_prefix("PIPERACILLIN-TAZOBACTAM-DEXTRS 3.375", {"piperacillin-tazobactam"})
+    'piperacillin-tazobactam'
+    >>> _longest_known_prefix("UNKNOWN DRUG", {"vancomycin"}) is None
+    True
     """
+    from ethos.tokenize.mappings import get_mimic_drug_name_to_atc_mapping
     from ethos.tokenize.mimic.preprocessors import MedicationData
 
     pattern = spec["pattern"]
     name = re.compile(pattern).groupindex["name"]
+    match = spec.get("name_match", "exact")
+    if match not in ("exact", "longest_prefix"):
+        raise ValueError(f"atc name_match must be 'exact' or 'longest_prefix', got {match!r}")
 
     def canonical(d: pl.DataFrame) -> pl.DataFrame:
-        d = d.filter(pl.col("code").str.contains(pattern))
+        d = d.filter(pl.col("code").str.contains(pattern)).with_columns(
+            pl.col("code").str.extract(pattern, name).alias("_name"))
+        if match == "longest_prefix":
+            known = set(get_mimic_drug_name_to_atc_mapping())
+            names = d["_name"].unique().drop_nulls().to_list()
+            mapping = {n: p for n in names if (p := _longest_known_prefix(n, known)) is not None}
+            d = d.with_columns(pl.col("_name").replace(mapping))
         return d.with_columns(
-            (pl.lit("MEDICATION//") + pl.col("code").str.extract(pattern, name) + pl.lit("//Administered"))
-            .alias("code")
-        )
+            (pl.lit("MEDICATION//") + pl.col("_name") + pl.lit("//Administered")).alias("code")
+        ).drop("_name")
 
     df = revise(df, select(spec, ctx), canonical, unify=False)
     return MedicationData.convert_to_atc(df, vocab=ctx.vocab)
