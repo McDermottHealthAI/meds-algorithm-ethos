@@ -23,6 +23,13 @@ def run_e2e(tmp_path, *, profile: str, **inputs):
     Zero-shot steps read only index keys, so ``external_labels_dir`` (the real-data tier) and
     ``external_index_dir`` (the label-blind rerun) both serve as the index. Every step gets the same seed and
     configuration file; ETHOS seeds its training, sampling and decoding from it.
+
+    Temporal cutoff: conformance also reruns this hook with ``external_meds_dir`` replaced by a copy in which
+    every evaluated subject's events after its latest prediction time are rewritten
+    (meds_algorithm.conformance.temporal.perturb_future); predictions must be bit-identical. It also calls
+    this hook with a null-world dataset (``metadata/dataset.json`` names it ``null_world``; codes
+    ``NULL//...``) whose future is independent of its past, and requires held-out AUROC at chance. Run that
+    dataset with the same small, offline test settings as the fixture.
     """
     tmp_path = Path(tmp_path)
     tmp_path.mkdir(parents=True, exist_ok=True)

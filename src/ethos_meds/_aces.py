@@ -30,7 +30,7 @@ def environment() -> Path:
     """The environment's python, building it on first use."""
     root = Path(os.environ.get("ETHOS_MEDS_ACES_ENV") or Path.home() / ".cache" / "ethos_meds"
                 / f"aces-env-{lock_digest().split(':')[1][:16]}")
-    python = root / ".venv" / "bin" / "python"
+    python = root / ".venv" / ("Scripts/python.exe" if sys.platform == "win32" else "bin/python")
     if python.is_file() and (root / ".complete").is_file():
         return python
     from uv import find_uv_bin
