@@ -31,6 +31,14 @@ for material unresolved choices; exploratory assumptions require explicit opt-in
 - Intermediate payloads are opaque. Generic tests validate their envelopes, not their contents.
 - MEDS-DEV owns dataset-specific predicates; the algorithm owns their interpretation.
 - Never associate outputs with prediction keys by row order.
+- Write expensive paths for full-data scale (see "Efficiency at realistic scale" in the guide): reuse shared
+  work (prefix/prompt caches, last-position outputs), batch to memory, no per-item Python loops or host-device
+  syncs in inner loops, inference in the training dtype with fused kernels, memory bounded by the longest real
+  input, results independent of batch size. Project each step's full-data cost from a timed realistic slice
+  before submitting.
+- Long-running steps stream progress through `logging` (phases with planned sizes, step/epoch out of total,
+  training and tuning loss, kept checkpoint, inference counts; see "Progress logging" in the guide). Log only
+  aggregates and configuration: never subject IDs, times, codes, values, labels, predictions or sample rows.
 - Keep `STUB_PROFILES = set(PROFILES)` until every registered command and the real end-to-end adapter work.
 - Replace the intentional failure in `tests/test_primary_behavior.py`. Prove that a known signal reaches
   the algorithm's real selected codes/features and produces the expected behavior, with a shuffled-label
