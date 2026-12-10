@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import tempfile
 from datetime import timedelta
+from math import inf
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -46,12 +47,31 @@ def context_codes(static_entry: dict, time_at_start: int, num_quantiles: int) ->
             codes.extend(TimelineDataset._age_to_tokens(ages, age.days / 365.25))
         elif token["code"][0] == UNKNOWN_BIRTH:
             codes.extend([UNKNOWN_BIRTH, UNKNOWN_BIRTH])
-        elif len(token["code"]) == 1:
-            codes.append(token["code"][0])
         else:
-            i = TimelineDataset._find_idx_of_last_smaller_or_equal(token["time"], time_at_start)
-            codes.append(token["code"][0].split("//")[0] + "//UNKNOWN" if i == -1 else token["code"][i])
+            codes.append(_known_at(token, time_at_start))
     return codes
+
+
+def _known_at(token: dict, time_at_start: int) -> str:
+    """The prefix's value known at ``time_at_start``: its latest row at or before it (undated rows are always
+    known), else ``<PREFIX>//UNKNOWN``.
+
+    Deviation from ETHOS (see IMPLEMENTATION_REPORT.md), which returns a single row whatever its time: a value
+    first recorded after the window start (say, race from a later admission) would reveal that future record.
+
+    >>> _known_at({"code": ["RACE//WHITE"], "time": [100]}, 50)
+    'RACE//UNKNOWN'
+    >>> _known_at({"code": ["RACE//WHITE"], "time": [100]}, 100)
+    'RACE//WHITE'
+    >>> _known_at({"code": ["RACE//A", "RACE//C"], "time": [None, None]}, 0)
+    'RACE//C'
+    >>> _known_at({"code": ["BMI//Q2", "BMI//Q5"], "time": [10, 30]}, 20)
+    'BMI//Q2'
+    """
+    known = [(-inf if t is None else t, i) for i, t in enumerate(token["time"]) if t is None or t <= time_at_start]
+    if not known:
+        return token["code"][0].split("//")[0] + "//UNKNOWN"
+    return token["code"][max(known)[1]]  # latest time; among equal times, the last row
 
 
 class SafeTimelineDataset(TimelineDataset):

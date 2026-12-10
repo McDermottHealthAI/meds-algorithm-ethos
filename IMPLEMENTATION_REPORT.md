@@ -21,7 +21,7 @@
 - Unresolved blocking questions: none for the implementation and local gates. Pending: human review of the
   items in "Review gates" before the MIMIC-IV demo.
 - Provisional choices still requiring review before a faithful-reproduction claim: the per-subject DRG
-  look-ahead (deviation 4).
+  look-ahead (deviation 4) and the time-checked static context (deviation 9).
 
 | Missing/conflicting detail | Sources consulted | Options and scientific consequences | Choice/rationale and status | User decision or source resolution | Affected code/tests/results |
 |---|---|---|---|---|---|
@@ -64,7 +64,7 @@
 | `tokenize/common` (`Quantizator`, `transform_to_quantiles`, `inject_time_intervals`, `IntervalEstimator`, `CodeCounter`, `StaticDataCollector`, `filter_codes`, `apply_vocab`) | ported (first five used unchanged; counting, static collection and filtering re-expressed) | `_tokenizer.py` | counting ties broken by code (ETHOS's sort is unstable); static prefixes fitted on train and filled `<P>//UNKNOWN` per subject (ETHOS's pivot fails when a prefix is absent from a shard) |
 | `MatchAndRevise` pattern (`apply_vocab`, unify names, merge by row index) | adapted | `_ops.revise` | selection by predicates on the raw code instead of prefixes |
 | `LabData.retain_only_test_with_numeric_result`, `make_quantiles` (top 200 labs) | ported as ops | `require_numeric`, `quantize` | — |
-| `TransferData`, `DemographicData` (race, marital), `InpatientData` (DRG, admissions, discharges), `HCPCSData`, `EdData`, `MeasurementData` (vitals, pain, blood pressure), `BMIData`, `PatientFluidOutputData` | adapted as parameterized ops with ETHOS's literals in `mimic_iv.yaml` | `_ops.py`, `_specs/mimic_iv.yaml` | DRG look-ahead per subject (deviation 4); templates over a missing field are omitted (ETHOS emits a null token) |
+| `TransferData`, `DemographicData` (race, marital), `InpatientData` (DRG, admissions, discharges), `HCPCSData`, `EdData`, `MeasurementData` (vitals, pain, blood pressure), `BMIData`, `PatientFluidOutputData` | adapted as parameterized ops with ETHOS's literals in `mimic_iv.yaml` | `_ops.py`, `_specs/mimic_iv.yaml` | DRG look-ahead within a subject and time (deviation 4); templates over a missing field are omitted (ETHOS emits a null token) |
 | `DeathData.place_death_before_dc_if_same_time` | ported (used unchanged) | `op_death_before_discharge` | — |
 | `DiagnosesData`, `ProcedureData` (ICD-9→10, hierarchical ICD-10-CM/PCS) | ported (used unchanged after canonicalization) | `op_icd` | — |
 | `MedicationData.convert_to_atc` (MIMIC drug-name map) | ported (used unchanged) | `op_atc` | bound to ETHOS's bundled MIMIC drug map; other datasets need their own map (limitation) |
@@ -136,9 +136,11 @@
 2. Prompts at arbitrary index times end at the last real event; generated events may fall before the
    prediction time (counted in the ledger), as in MEDS-EIC-AR.
 3. Tasks are evaluated by ACES on decoded MEDS events (contract), not by reading ETHOS tokens.
-4. ETHOS's `DRG//UNKNOWN` look-ahead crosses subject boundaries within a shard (a subject's last discharge
-   depends on the next subject's rows); here it stops at the subject. Without this, a patient's tokens are not a
-   function of the patient and decoding cannot be invariant.
+4. ETHOS's `DRG//UNKNOWN` look-ahead reads the next selected row of the shard, which can belong to a later stay
+   (months later) or to the next subject, so a later admission could change an earlier stay's tokens. Here it stops
+   at the rows sharing the subject and time (a stay's discharge, diagnoses and DRG share its discharge time): no
+   token depends on later events, and a patient's tokens are a function of the patient (needed for decoding
+   invariance). Within a stay ETHOS's decision is unchanged.
 5. The SOFA token is omitted (MIMIC-specific external file).
 6. Faithfully reproduced source behavior worth review: ETHOS unifies admission codes (removing ".") before
    classifying them, so `EW EMER.` and `SURGICAL SAME DAY ADMISSION` become `ADMISSION_TYPE//OBSERVATION`
@@ -148,6 +150,11 @@
 8. Decoding fallbacks, all exact under re-tokenization: a `(code, Qk)` pair absent from training gets a value
    inside decile k; ICD/ATC codes absent from training are rebuilt through ETHOS's maps (ICD-9 sources become
    their ICD-10 equivalents).
+9. Static context is time-checked (temporal-leakage fix): a static prefix contributes its latest value recorded
+   at or before the window start (undated rows are always known), else `<P>//UNKNOWN`. ETHOS returns a single
+   row whatever its time, so with the MIMIC spec race, marital status or BMI taken from a later admission
+   appeared in contexts before it (revealing that the admission happens). Several undated values of one prefix
+   (e.g. two race rows) no longer crash: the last one is used.
 
 ## Verification
 
@@ -213,8 +220,8 @@ optional demo run with `config_file=package:mimic_iv` would exercise the MIMIC-I
 
 - `pretrain` runs ETHOS's training loop in one process; ETHOS-ARES trained with `torchrun` on 8 GPUs.
 - On aarch64 the pinned torch 2.7.1 from PyPI is CPU-only; GPU use there needs a CUDA build of that version.
-- The labeling environment depends on two private McDermottHealthAI repositories (`aces-to-meds-eic-ar`,
-  `aces-relaxations`); building it needs GitHub access. Prebuild with `python -m ethos_meds._aces`.
+- The labeling environment installs two public McDermottHealthAI repositories from GitHub (`aces-to-meds-eic-ar`,
+  `aces-relaxations`); building it needs network access to GitHub. Prebuild with `python -m ethos_meds._aces`.
 - Releasing to PyPI is blocked by the direct-reference dependency on ETHOS-ARES (not on PyPI) and the missing
   license choice.
 - ATC conversion uses ETHOS's MIMIC drug-name map; other datasets need a map of their own (not provided).
