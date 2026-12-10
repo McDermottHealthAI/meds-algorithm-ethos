@@ -339,7 +339,8 @@ def op_discharges(df: pl.DataFrame, spec, ctx: OpContext) -> pl.DataFrame:
     (``drg_prefix``). The location comes from ``pattern``'s ``location`` group through ``rules``. A
     ``DRG//UNKNOWN`` token follows the last diagnosis of a stay, or a discharge, that no DRG token follows,
     with ETHOS-ARES's ED-extension refinement when ``ed_stay_column`` is present in the data. Deviation: the
-    look-ahead stays within the subject (ETHOS's crosses into the next subject of the shard).
+    look-ahead stays within the rows of the same subject and time (ETHOS's crosses into later stays and the
+    next subject of the shard, so later events could change an earlier stay's tokens).
     """
     discharge = select(spec, ctx)
     diagnosis = select({"predicate": spec["diagnosis_predicate"]}, ctx)
@@ -353,10 +354,12 @@ def op_discharges(df: pl.DataFrame, spec, ctx: OpContext) -> pl.DataFrame:
     def fn(d: pl.DataFrame) -> pl.DataFrame:
         d = d.with_columns(discharge.alias("_is_dc"), diagnosis.alias("_is_dx"))
         is_dc, is_dx, is_drg = pl.col("_is_dc"), pl.col("_is_dx"), pl.col("code").str.starts_with(drg_prefix)
-        # ETHOS shifts over the whole shard, so a subject's last discharge depends on the next subject's rows;
-        # here the look-ahead stops at the subject (its end acts as ETHOS's end of shard). See the report.
+        # ETHOS shifts over the whole shard, so a stay's DRG//UNKNOWN can depend on rows of a later stay (or of
+        # the next subject). Here the look-ahead stops at the end of the rows sharing this subject and time (a
+        # stay's discharge, diagnoses and DRG share its discharge time), which acts as ETHOS's end of shard: no
+        # token is decided by later events. See the report.
         def ahead(expr: pl.Expr, fill: bool) -> pl.Expr:
-            return expr.shift(-1).over("subject_id").fill_null(fill)
+            return expr.shift(-1).over("subject_id", "time").fill_null(fill)
 
         drg_following_diag = is_dx & ~ahead(is_drg, False)
         drg_following_disch = is_dc

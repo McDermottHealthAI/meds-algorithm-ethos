@@ -124,6 +124,18 @@ def test_mimic_spec_reproduces_ethos_rules(mimic):
     assert tokens[:7] == [f"ICD//PCS//{c}" for c in "0BH17EZ"]
 
 
+def test_drg_unknown_does_not_depend_on_later_stays(mimic):
+    """A stay's DRG//UNKNOWN is decided by its own rows, never by a later admission (deviation 4)."""
+    meds, data = mimic
+    tokenizer = Tokenizer.load(data / "state")
+    first_stay = [_row("HOSPITAL_DISCHARGE//HOME", 1), _row("DIAGNOSIS//ICD//10//E119", 1)]
+    later_stay = [_row("DIAGNOSIS//ICD//10//E119", 24 * 60), _row("HOSPITAL_DISCHARGE//HOME", 24 * 60)]
+    alone = _tokenize(tokenizer, first_stay)
+    with_later = _tokenize(tokenizer, first_stay + later_stay)
+    assert alone[-1] == "DRG//UNKNOWN", alone  # the first stay's diagnoses end with no DRG
+    assert with_later[: len(alone)] == alone, (alone, with_later)
+
+
 def test_mimic_spec_patient_context(mimic):
     meds, data = mimic
     static = pickle.loads((data / "ethos" / "train" / "static_data.pickle").read_bytes())
