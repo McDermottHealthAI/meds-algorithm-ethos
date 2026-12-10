@@ -8,14 +8,29 @@ version = "0.1.0"
 description = "Dataset-agnostic port of ETHOS-ARES (Enhanced Transformer for Health Outcome Simulation) to the MEDS algorithm contract."
 readme = "README.md"
 authors = [{name = "Matthew McDermott", email = "mattmcdermott8@gmail.com"}]
+license = "MIT"
+# Ours, and ETHOS-ARES's (bundled below; MIT, Copyright (c) 2024 Pawel Renc).
+license-files = ["LICENSE*", "third_party/ethos-ares/LICENSE"]
 
 # ETHOS-ARES pins torch==2.7.1 and pyarrow==20.0.0, which publish no CPython 3.14 wheels.
 requires-python = ">=3.12,<3.14"
 dependencies = [
   "pyyaml>=6",
   "meds-algorithm[data]==0.4.0a7",
-  # The source implementation, pinned to the reviewed revision (not published on PyPI).
-  "ethos @ git+https://github.com/ipolharvard/ethos-ares@2d54383997318eb52f3d47b5969a66fc166b71ff",
+  # ETHOS-ARES (not on PyPI) is bundled unchanged from the third_party/ethos-ares submodule, pinned to the
+  # reviewed revision 2d54383; these are its own runtime requirements, copied verbatim from its pyproject.
+  "hydra-core==1.3.2",
+  "hydra-joblib-launcher",
+  "loguru",
+  "meds_transforms==0.1.1",
+  "numpy",
+  "polars>=1.26.0,<=1.27.9",
+  "pyarrow==20.0.0",
+  "safetensors==0.5.3",
+  "torch==2.7.1",
+  "tqdm",
+  "transformers==4.52.4",
+  "wandb",
   # ACES (es-aces) genuinely conflicts with ETHOS-ARES's pins (meds==0.3.3 via meds_transforms==0.1.1,
   # pyarrow==20.0.0), so task evaluation runs in a separate, locked environment this package builds with
   # uv on first use (see src/ethos_meds/_aces_env/).
@@ -33,12 +48,12 @@ Repository = "https://github.com/McDermottHealthAI/meds-algorithm-ethos"
 [project.scripts]
 ethos-meds = "ethos_meds.__main__:main"
 
-# ETHOS-ARES is not on PyPI; it is a pinned direct reference (a PyPI-release blocker, see RELEASING.md).
-[tool.hatch.metadata]
-allow-direct-references = true
-
+# ETHOS-ARES's `ethos` package ships inside this wheel, unchanged, from the pinned submodule. Its
+# mimic-iv_derived.csv.gz is patient-level MIMIC-IV data (PhysioNet credentialed access): it is never
+# redistributed, and this port never reads it (the SOFA token is omitted, see IMPLEMENTATION_REPORT.md).
 [tool.hatch.build.targets.wheel]
-packages = ["src/ethos_meds"]
+packages = ["src/ethos_meds", "third_party/ethos-ares/src/ethos"]
+exclude = ["third_party/ethos-ares/src/ethos/tokenize/maps/mimic-iv_derived.csv.gz"]
 
 # Keep one editable source; copy only portable defaults into the installed wheel.
 [tool.hatch.build.targets.wheel.force-include]
@@ -46,7 +61,8 @@ packages = ["src/ethos_meds"]
 "algorithms" = "ethos_meds/resources/algorithms"
 
 [tool.hatch.build.targets.sdist]
-include = ["/src", "/configs/runs", "/algorithms", "/tests", "/scripts", "/docs", "/README.md", "/RELEASING.md", "/CHANGELOG.md", "/LICENSE*", "/pyproject.toml", "/uv.lock"]
+include = ["/src", "/configs/runs", "/algorithms", "/tests", "/scripts", "/docs", "/README.md", "/RELEASING.md", "/CHANGELOG.md", "/LICENSE*", "/pyproject.toml", "/uv.lock", "/third_party/ethos-ares/src/ethos", "/third_party/ethos-ares/LICENSE"]
+exclude = ["/third_party/ethos-ares/src/ethos/tokenize/maps/mimic-iv_derived.csv.gz"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests", "src"]

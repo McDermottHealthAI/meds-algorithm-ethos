@@ -6,7 +6,9 @@
   estimation", GigaScience 2025 (doi:10.1093/gigascience/giaf107; arXiv 2502.06124). Predecessor: Renc et al.,
   "Zero shot health trajectory prediction using transformer" (ETHOS, npj Digital Medicine 2024).
 - Code: https://github.com/ipolharvard/ethos-ares at `2d54383997318eb52f3d47b5969a66fc166b71ff` (HEAD of the
-  default branch when reviewed, 2026-11-10), installed as the pinned dependency `ethos` (it is not on PyPI). The
+  default branch when reviewed, 2026-11-10), bundled unchanged as the `ethos` package from the `third_party/ethos-ares` submodule pinned there (it is not on
+  PyPI), without `tokenize/maps/mimic-iv_derived.csv.gz` (patient-level MIMIC-IV data, used only for the omitted SOFA
+  token). The
   pre-MEDS code (https://github.com/ipolharvard/ethos-paper) was inspected for history only; ETHOS-ARES
   "completely reimplements" it on MEDS and is the reproduction target.
 - Template: MEDS_algorithm_template `6e8f557bc6cb74e1a12ccbade28195e5dd0b34f8` (`.copier-answers.yml`);
@@ -222,8 +224,8 @@ optional demo run with `config_file=package:mimic_iv` would exercise the MIMIC-I
 - On aarch64 the pinned torch 2.7.1 from PyPI is CPU-only; GPU use there needs a CUDA build of that version.
 - The labeling environment installs two public McDermottHealthAI repositories from GitHub (`aces-to-meds-eic-ar`,
   `aces-relaxations`); building it needs network access to GitHub. Prebuild with `python -m ethos_meds._aces`.
-- Releasing to PyPI is blocked by the direct-reference dependency on ETHOS-ARES (not on PyPI) and the missing
-  license choice.
+- Released on PyPI as `meds-algorithm-ethos` (MIT). The wheel bundles ETHOS-ARES's `ethos` package (MIT, Pawel Renc),
+  so it claims the `ethos` import name: do not install upstream ETHOS-ARES into the same environment.
 - ATC conversion uses ETHOS's MIMIC drug-name map; other datasets need a map of their own (not provided).
 - Sampled streams outside the tokenizer's output set (e.g. two interval tokens for one gap) cannot be decoded
   invariantly; they are decoded best-effort, counted per sample and reported in the ledger (awaiting a policy

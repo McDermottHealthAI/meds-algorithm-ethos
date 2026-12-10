@@ -32,6 +32,12 @@ def main():
                      "_ethos_configs/training.yaml", "_aces_env/pyproject.toml", "_aces_env/uv.lock",
                      "_aces_env/_aces_worker.py"):
         assert (package / resource).is_file(), resource
+    # ETHOS-ARES is bundled from the pinned submodule: its code-mapping tables ship, its patient-level MIMIC-IV
+    # file (PhysioNet credentialed data) never does.
+    maps = files("ethos") / "tokenize" / "maps"
+    assert Path(str(files("ethos"))).parent == Path(str(package)).parent, "ethos must come from this wheel"
+    assert (maps / "icd10cm-order-Jan-2021.csv.gz").is_file() and (maps / "mimic_drug_to_atc.csv.gz").is_file()
+    assert not (maps / "mimic-iv_derived.csv.gz").is_file(), "patient-level MIMIC-IV data must not be distributed"
     config = ETHOSConfig.from_file(str(package / "_configs" / "mimic_iv.yaml"))
     assert config.tokenization_file.is_file() and config.additional_predicates_file.is_file()
     executable = Path(sys.executable).parent / ("ethos-meds" + (".exe" if sys.platform == "win32" else ""))

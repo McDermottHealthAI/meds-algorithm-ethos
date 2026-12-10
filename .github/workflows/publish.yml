@@ -25,6 +25,7 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+          submodules: true # ETHOS-ARES is bundled from third_party/ethos-ares
       # No fixed interpreter: uv picks one that satisfies project.requires-python, so raising the minimum (as
       # algorithms that need Python 3.12 do) cannot break the release build.
       - uses: astral-sh/setup-uv@v6
