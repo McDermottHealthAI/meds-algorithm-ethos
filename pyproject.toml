@@ -3,7 +3,7 @@ requires = ["hatchling>=1.27"]
 build-backend = "hatchling.build"
 
 [project]
-name = "ethos-meds"
+name = "meds-algorithm-ethos"
 version = "0.1.0"
 description = "Dataset-agnostic port of ETHOS-ARES (Enhanced Transformer for Health Outcome Simulation) to the MEDS algorithm contract."
 readme = "README.md"
@@ -26,6 +26,9 @@ dependencies = [
 orchestration = ["meds-algorithm[orchestration]==0.4.0a7"]
 # meds-evaluation is pinned to the version MEDS-DEV evaluates predictions with.
 test = ["meds-algorithm[conformance]==0.4.0a7"]
+
+[project.urls]
+Repository = "https://github.com/McDermottHealthAI/meds-algorithm-ethos"
 
 [project.scripts]
 ethos-meds = "ethos_meds.__main__:main"
