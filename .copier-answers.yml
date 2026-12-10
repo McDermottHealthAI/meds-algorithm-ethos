@@ -11,8 +11,8 @@ author_name: Matthew McDermott
 implementation_source: 'Paper: Renc et al., ETHOS-ARES (GigaScience 2025, doi:10.1093/gigascience/giaf107;
     arXiv 2502.06124); Code: https://github.com/ipolharvard/ethos-ares@2d54383997318eb52f3d47b5969a66fc166b71ff'
 license_expression: ''
-package_name: ethos-meds
+package_name: meds-algorithm-ethos
 profiles:
 - zero_shot_materialized
-repository_url: ''
+repository_url: https://github.com/McDermottHealthAI/meds-algorithm-ethos
 uses_predicates: true

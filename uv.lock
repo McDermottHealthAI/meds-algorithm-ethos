@@ -183,36 +183,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "ethos-meds"
-version = "0.1.0"
-source = { editable = "." }
-dependencies = [
-    { name = "ethos" },
-    { name = "meds-algorithm", extra = ["data"] },
-    { name = "pyyaml" },
-    { name = "uv" },
-]
-
-[package.optional-dependencies]
-orchestration = [
-    { name = "meds-algorithm", extra = ["orchestration"] },
-]
-test = [
-    { name = "meds-algorithm", extra = ["conformance"] },
-]
-
-[package.metadata]
-requires-dist = [
-    { name = "ethos", git = "https://github.com/ipolharvard/ethos-ares?rev=2d54383997318eb52f3d47b5969a66fc166b71ff" },
-    { name = "meds-algorithm", extras = ["conformance"], marker = "extra == 'test'", specifier = "==0.4.0a7" },
-    { name = "meds-algorithm", extras = ["data"], specifier = "==0.4.0a7" },
-    { name = "meds-algorithm", extras = ["orchestration"], marker = "extra == 'orchestration'", specifier = "==0.4.0a7" },
-    { name = "pyyaml", specifier = ">=6" },
-    { name = "uv", specifier = ">=0.8" },
-]
-provides-extras = ["orchestration", "test"]
-
-[[package]]
 name = "filelock"
 version = "4.2.10"
 source = { registry = "https://pypi.org/simple" }
@@ -506,6 +476,36 @@ orchestration = [
     { name = "hydra-core" },
     { name = "submitit" },
 ]
+
+[[package]]
+name = "meds-algorithm-ethos"
+version = "0.1.0"
+source = { editable = "." }
+dependencies = [
+    { name = "ethos" },
+    { name = "meds-algorithm", extra = ["data"] },
+    { name = "pyyaml" },
+    { name = "uv" },
+]
+
+[package.optional-dependencies]
+orchestration = [
+    { name = "meds-algorithm", extra = ["orchestration"] },
+]
+test = [
+    { name = "meds-algorithm", extra = ["conformance"] },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "ethos", git = "https://github.com/ipolharvard/ethos-ares?rev=2d54383997318eb52f3d47b5969a66fc166b71ff" },
+    { name = "meds-algorithm", extras = ["conformance"], marker = "extra == 'test'", specifier = "==0.4.0a7" },
+    { name = "meds-algorithm", extras = ["data"], specifier = "==0.4.0a7" },
+    { name = "meds-algorithm", extras = ["orchestration"], marker = "extra == 'orchestration'", specifier = "==0.4.0a7" },
+    { name = "pyyaml", specifier = ">=6" },
+    { name = "uv", specifier = ">=0.8" },
+]
+provides-extras = ["orchestration", "test"]
 
 [[package]]
 name = "meds-evaluation"
