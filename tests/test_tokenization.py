@@ -10,6 +10,7 @@ both the MIMIC and the generic spec.
 from __future__ import annotations
 
 import pickle
+from collections import Counter
 from datetime import datetime, timedelta
 from importlib.resources import files
 from pathlib import Path
@@ -134,6 +135,57 @@ def test_drg_unknown_does_not_depend_on_later_stays(mimic):
     with_later = _tokenize(tokenizer, first_stay + later_stay)
     assert alone[-1] == "DRG//UNKNOWN", alone  # the first stay's diagnoses end with no DRG
     assert with_later[: len(alone)] == alone, (alone, with_later)
+
+
+def test_mimic_spec_prompts_are_future_blind(tmp_path):
+    """Core's future perturbation must leave every ETHOS prompt unchanged under the MIMIC spec.
+
+    The conformance suite's future-blind rerun goes through the generic spec only, which has neither
+    MIMIC's admission-derived demographics nor its DRG rules. Here each held-out subject gets one key: half a
+    day before their first admission (race, marital status and BMI only appear with later admissions), half
+    at their first discharge (later stays follow). ``perturb_future`` deletes and rewrites everything after
+    each key; the prompt (static context + timeline) at every key must be identical.
+    """
+    from meds_algorithm.conformance.temporal import perturb_future
+
+    from ethos_meds._generation import PromptBuilder
+
+    meds, predicates = build_mimic_like_dataset(tmp_path / "fixture", n=(60, 10, 40))
+    held = pl.read_parquet(meds / "data" / "held_out" / "0.parquet")
+    first = held.group_by("subject_id").agg(
+        pl.col("time").filter(pl.col("code").str.starts_with("HOSPITAL_ADMISSION")).min().alias("admission"),
+        pl.col("time").filter(pl.col("code").str.starts_with("HOSPITAL_DISCHARGE")).min().alias("discharge"),
+    ).sort("subject_id").with_row_index("i")
+    index = first.select(
+        "subject_id",
+        pl.when(pl.col("i") % 2 == 0).then(pl.col("admission") - pl.duration(hours=12))
+        .otherwise(pl.col("discharge")).alias("prediction_time"),
+        pl.when(pl.col("i") % 2 == 0).then(pl.lit("before first admission")).otherwise(pl.lit("at first discharge"))
+        .alias("kind"),
+    )
+    (tmp_path / "index" / "held_out").mkdir(parents=True)
+    index.select("subject_id", "prediction_time").write_parquet(tmp_path / "index" / "held_out" / "0.parquet")
+    perturbed = perturb_future(meds, tmp_path / "index", tmp_path / "perturbed", splits=["held_out"], seed=1)
+
+    def prompts(meds_dir: Path, name: str) -> dict:
+        out = tmp_path / name
+        create_repository().run("preprocess_data", {
+            "external_meds_dir": str(meds_dir), "external_predicates_file": str(predicates),
+            "output_data_dir": str(out), "config_file": MIMIC_CONFIG,
+        }, profile=PROFILE)
+        builder = PromptBuilder(out / "ethos" / "held_out", n_positions=2048)
+        times = index["prediction_time"].cast(pl.Int64).to_list()
+        return {s: builder.build(s, t) for s, t in zip(index["subject_id"].to_list(), times, strict=True)}
+
+    original, rewritten = prompts(meds, "data_original"), prompts(perturbed, "data_perturbed")
+    changed = [
+        (kind, part)
+        for s, kind in index.select("subject_id", "kind").iter_rows()
+        for part in ("context", "timeline")
+        if getattr(original[s], part) != getattr(rewritten[s], part)
+    ]
+    counts = dict(Counter(changed)) | {"keys": index.height}
+    assert not changed, f"prompt parts changed by rewriting the future: {counts}"
 
 
 def test_mimic_spec_patient_context(mimic):
