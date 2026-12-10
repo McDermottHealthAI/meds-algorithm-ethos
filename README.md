@@ -14,7 +14,8 @@ to the [MEDS algorithm contract](https://meds-algorithm.readthedocs.io/) as a `z
 algorithm: ETHOS tokenizes a patient timeline, a GPT-2 decoder learns it, and a task is answered by sampling
 futures and evaluating the task on them. It runs on any MEDS dataset.
 
-ETHOS-ARES itself is a pinned dependency: its model, training loop (`ethos_train`), tokenized-dataset format,
+ETHOS-ARES itself (not on PyPI) is bundled unchanged from the `third_party/ethos-ares` git submodule, pinned to
+the reviewed revision, without its patient-level `mimic-iv_derived.csv.gz` (see `LICENSE` for its MIT notice): its model, training loop (`ethos_train`), tokenized-dataset format,
 quantization, time-interval, ICD/ATC and death-ordering code all run unchanged. This package adds the contract
 glue and what dataset agnosticism needs:
 
@@ -34,9 +35,11 @@ glue and what dataset agnosticism needs:
   probability, so stored futures can be rescored with SCOPE (lower-variance estimates of the same probability).
 
 ```bash
-uv sync --extra test
+pip install meds-algorithm-ethos           # from PyPI; or, from a checkout:
+git clone --recurse-submodules https://github.com/McDermottHealthAI/meds-algorithm-ethos
+uv sync --extra test                     # (existing clone: git submodule update --init)
 uv run pytest -rs                        # local gate (synthetic data only)
-python -m ethos_meds._aces               # prebuild the labeling environment (needs access to McDermottHealthAI)
+python -m ethos_meds._aces               # prebuild the labeling environment (fetches public GitHub repos)
 uv run ethos-meds preprocess_data --profile zero_shot_materialized external_meds_dir=/data/meds \
     external_predicates_file=MEDS-DEV/src/MEDS_DEV/datasets/MIMIC-IV/predicates.yaml \
     output_data_dir=run/data config_file=package:mimic_iv
