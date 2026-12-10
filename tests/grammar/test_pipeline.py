@@ -91,7 +91,10 @@ def test_decoded_events_retokenize_to_the_generated_tokens(sampled):
         pl.col("time").diff().drop_nulls().alias("gaps")
     ).explode("gaps")["gaps"]
     minutes = gaps.dt.total_minutes()
-    assert minutes.min() >= 45 and minutes.max() < 75, "decoded gaps stay inside ETHOS's 45m-1h15m interval"
+    # Consecutive events with no interval token between them (allowed: see the >= 95% spacing test) share a time;
+    # every other gap decodes inside ETHOS's 45m-1h15m interval. Exact re-tokenization is asserted above.
+    spaced = (minutes == 0) | ((minutes >= 45) & (minutes < 75))
+    assert spaced.all(), minutes.filter(~spaced).to_list()
 
 
 def test_alternative_grammar_rejects_the_trained_model(grammar_data, greedy):

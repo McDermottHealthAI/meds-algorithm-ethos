@@ -1,15 +1,15 @@
 # This file is managed by Copier. Edit copier.yml or rerun Copier instead of editing it directly.
-_commit: v0.4.0a2-3-g6e8f557
+_commit: v0.4.0a4-2-g560c1a8
 _src_path: https://github.com/McDermottHealthAI/MEDS_algorithm_template
 algorithm_class: ETHOS
-algorithm_description: Dataset-agnostic port of ETHOS-ARES (Enhanced Transformer for Health Outcome Simulation)
-  to the MEDS algorithm contract.
+algorithm_description: Dataset-agnostic port of ETHOS-ARES (Enhanced Transformer for
+    Health Outcome Simulation) to the MEDS algorithm contract.
 algorithm_name: ETHOS
 algorithm_slug: ethos_meds
 author_email: mattmcdermott8@gmail.com
 author_name: Matthew McDermott
-implementation_source: 'Paper: Renc et al., ETHOS-ARES (GigaScience 2025, doi:10.1093/gigascience/giaf107; arXiv
-  2502.06124); Code: https://github.com/ipolharvard/ethos-ares@2d54383997318eb52f3d47b5969a66fc166b71ff'
+implementation_source: 'Paper: Renc et al., ETHOS-ARES (GigaScience 2025, doi:10.1093/gigascience/giaf107;
+    arXiv 2502.06124); Code: https://github.com/ipolharvard/ethos-ares@2d54383997318eb52f3d47b5969a66fc166b71ff'
 license_expression: ''
 package_name: ethos-meds
 profiles:

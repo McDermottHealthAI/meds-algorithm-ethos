@@ -10,7 +10,7 @@
   pre-MEDS code (https://github.com/ipolharvard/ethos-paper) was inspected for history only; ETHOS-ARES
   "completely reimplements" it on MEDS and is the reproduction target.
 - Template: MEDS_algorithm_template `6e8f557bc6cb74e1a12ccbade28195e5dd0b34f8` (`.copier-answers.yml`);
-  core `meds-algorithm==0.4.0a5`, contract version 4.
+  core `meds-algorithm==0.4.0a7`, contract version 4.
 - Exact revision/version: ETHOS-ARES `2d54383`; labeling environment `aces-to-meds-eic-ar@36ea1fb`,
   `aces-relaxations@adf4357`, `es-aces==0.7.4` (`src/ethos_meds/_aces_env/uv.lock`).
 
@@ -207,7 +207,7 @@ optional demo run with `config_file=package:mimic_iv` would exercise the MIMIC-I
 - Structured-result branch/PR: none.
 - Dependency/platform/hardware summary: Linux 6.17 aarch64 (NVIDIA GB10, Cortex-X925/A725, 121 GB); Python
   3.12; torch 2.7.1 (+cpu: ETHOS-ARES pins 2.7.1, whose PyPI aarch64 build has no CUDA), polars 1.27.1,
-  meds-algorithm 0.4.0a5; labeling environment per `_aces_env/uv.lock` (polars 1.44.2).
+  meds-algorithm 0.4.0a7; labeling environment per `_aces_env/uv.lock` (polars 1.44.2).
 
 ## Known limitations
 
