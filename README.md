@@ -1,5 +1,12 @@
 # ETHOS
 
+> [!WARNING]
+> **AI-generated code, currently under review.** This port was written largely with AI coding assistants and
+> has not yet been fully reviewed by its maintainers. It deliberately differs from upstream ETHOS-ARES in places
+> (see "Scientific deviations" in [`IMPLEMENTATION_REPORT.md`](IMPLEMENTATION_REPORT.md)), so do not treat its
+> results as a reproduction of the paper. Please report problems in the
+> [issues](https://github.com/McDermottHealthAI/meds-algorithm-ethos/issues).
+
 A dataset-agnostic port of **ETHOS-ARES** (Renc et al., "Foundation model of electronic medical records for
 adaptive risk estimation", GigaScience 2025, [doi:10.1093/gigascience/giaf107](https://doi.org/10.1093/gigascience/giaf107), [arXiv:2502.06124](https://arxiv.org/abs/2502.06124); code
 [ipolharvard/ethos-ares@2d54383](https://github.com/ipolharvard/ethos-ares/tree/2d54383997318eb52f3d47b5969a66fc166b71ff))
