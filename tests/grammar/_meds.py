@@ -1,6 +1,7 @@
 """The grammar as a MEDS dataset (after MEDS-EIC-AR's ``tests/grammar/_meds.py``).
 
-Token ``SEP`` is code ``GRAMMAR//SEP``; ``PROGRAMS[name][i]`` is ``GRAMMAR//<name>//<i>``. Events are one hour
+Token ``SEP`` is code ``GRAMMAR//SEP``; ``PROGRAMS[name][i]`` is ``GRAMMAR//<name>_<i>`` (one
+``//``, so the generic spec keeps each grammar code one token). Events are one hour
 apart, so ETHOS tokenizes each gap as the ``45m-1h15m`` interval token. Each subject's prediction time is 30
 minutes after its first ``SEP`` (never on an event).
 """
@@ -16,7 +17,7 @@ import polars as pl
 from ._grammar import PROGRAMS, SEP, multi_program_sequence
 
 TOKEN_TO_CODE = {SEP: "GRAMMAR//SEP"} | {
-    token: f"GRAMMAR//{name}//{i}" for name, program in PROGRAMS.items() for i, token in enumerate(program)
+    token: f"GRAMMAR//{name}_{i}" for name, program in PROGRAMS.items() for i, token in enumerate(program)
 }
 CODE_TO_TOKEN = {code: token for token, code in TOKEN_TO_CODE.items()}
 GRAMMAR_INTERVAL = "45m-1h15m"

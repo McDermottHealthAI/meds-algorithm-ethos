@@ -64,6 +64,18 @@ def generic(tmp_path_factory):
     return meds, root / "data"
 
 
+@pytest.fixture(scope="module")
+def generic_mimic(tmp_path_factory):
+    """MEDS-MIMIC-format data through the default (generic) spec: predicates are its only dataset input."""
+    root = tmp_path_factory.mktemp("generic_mimic")
+    meds, predicates = build_mimic_like_dataset(root)
+    create_repository().run("preprocess_data", {
+        "external_meds_dir": str(meds), "external_predicates_file": str(predicates),
+        "output_data_dir": str(root / "data"),
+    }, profile=PROFILE)
+    return meds, root / "data"
+
+
 def _timelines(meds: Path, data: Path, splits=("train", "tuning", "held_out")) -> tuple[Tokenizer, pl.DataFrame]:
     tokenizer = Tokenizer.load(data / "state")
     frames = [tokenizer.run_ops(tokenizer.prepare(pl.read_parquet(p), 0)) for s in splits for p in read_meds_split(meds, s)]
@@ -222,6 +234,43 @@ def test_statistics_are_fitted_on_train_only(generic):
     assert not held_out_only & set(table["code"].to_list()), "decoding sources come from training rows only"
 
 
+def test_generic_spec_keeps_role_details_and_splits_codes(generic_mimic):
+    """Role tokens keep the rest of their code; every multi-segment code becomes per-segment tokens."""
+    meds, data = generic_mimic
+    tokenizer, timeline = _timelines(meds, data, ("train",))
+    codes = timeline["code"].to_list()
+    assert {"HOSPITAL_ADMISSION//URGENT", "HOSPITAL_ADMISSION//EMERGENCY_ROOM", "HOSPITAL_DISCHARGE//DIED",
+            "LAB//50912", "LAB//MG/DL", "MEDICATION//ADMINISTERED"} <= set(tokenizer.state.vocab)
+    assert not [c for c in codes if c.count("//") > 1], "a timeline token kept more than one separator"
+    follows = Counter(b for a, b in zip(codes, codes[1:]) if a == "HOSPITAL_ADMISSION")
+    assert set(follows) <= {t for t in tokenizer.state.vocab if t.startswith("HOSPITAL_ADMISSION//")}
+    assert sum(follows.values()) == codes.count("HOSPITAL_ADMISSION") > 0
+    assert _tokenize(tokenizer, [_row("LAB//50912//mg/dL", numeric_value=1.0)])[:2] == ["LAB//50912", "LAB//MG/DL"]
+
+
+def test_generic_spec_keeps_only_the_most_frequent_numeric_codes(tmp_path):
+    """``top_numeric`` keeps the N numeric codes most frequent in train and drops the others' events whole."""
+    meds, predicates = build_mimic_like_dataset(tmp_path / "fixture")
+    spec = (files("ethos_meds") / "_specs" / "generic.yaml").read_text().replace("top_n: 200", "top_n: 2")
+    (tmp_path / "spec.yaml").write_text(spec)
+    (tmp_path / "config.yaml").write_text(f"tokenization_file: {(tmp_path / 'spec.yaml').as_posix()}\n")
+    create_repository().run("preprocess_data", {
+        "external_meds_dir": str(meds), "external_predicates_file": str(predicates),
+        "output_data_dir": str(tmp_path / "data"), "config_file": str(tmp_path / "config.yaml"),
+    }, profile=PROFILE)
+    tokenizer = Tokenizer.load(tmp_path / "data" / "state")
+    numeric = Counter()
+    for path in read_meds_split(meds, "train"):
+        rows = pl.read_parquet(path).filter(pl.col("numeric_value").is_not_null() & pl.col("time").is_not_null())
+        numeric.update(rows["code"].to_list())
+    top, rest = [c for c, _ in numeric.most_common()][:2], [c for c, _ in numeric.most_common()][2:]
+    assert rest, "the fixture must have more numeric codes than the cap"
+    labs = {t for t in tokenizer.state.vocab if t.startswith("LAB//")}
+    expected = {"LAB//" + part.upper() for c in top if c.startswith("LAB//") for part in c.split("//")[1:]}
+    assert labs == expected, (labs, top)
+    assert set(tokenizer.state.quantiles) == {"QUANTILE//" + c.upper().replace(" ", "_") for c in top}
+
+
 def _invariance(meds: Path, data: Path) -> tuple[int, int, int]:
     tokenizer, timeline = _timelines(meds, data)
     table = DecodeTable.from_frame(pl.read_parquet(data / "state" / "decode_table.parquet"),
@@ -250,7 +299,7 @@ def _invariance(meds: Path, data: Path) -> tuple[int, int, int]:
     return same, len(cases), sum(map(len, cases))
 
 
-@pytest.mark.parametrize("spec", ["mimic", "nwicu", "generic"])
+@pytest.mark.parametrize("spec", ["mimic", "nwicu", "generic", "generic_mimic"])
 def test_decoding_is_invariant_on_tokenizer_output(spec, request):
     meds, data = request.getfixturevalue(spec)
     same, total, tokens = _invariance(meds, data)

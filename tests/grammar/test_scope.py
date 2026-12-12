@@ -31,8 +31,8 @@ def test_scope_rebuilds_contexts_and_matches_monte_carlo(grammar_model, sampled)
     prompts = read(sampled, "prompts")
     samples = read(sampled, "samples").join(prompts, on=["subject_id", "prediction_time"])
     table = pl.read_parquet(data / "state" / "decode_table.parquet")
-    exact, partial = predicate_tokens(table, vocab, {"c": {"code": "GRAMMAR//C//0"}}, "c")
-    assert np.flatnonzero(exact).tolist() == [vocab.index("GRAMMAR//C//0")] and partial == []
+    exact, partial = predicate_tokens(table, vocab, {"c": {"code": "GRAMMAR//C_0"}}, "c")
+    assert np.flatnonzero(exact).tolist() == [vocab.index("GRAMMAR//C_0")] and partial == []
     target = Target("C starts within 10h", exact, 10 * HOUR_US)
     means = tokenizer.state.interval_estimates["mean"]
     worst, scope, hits = 0.0, [], []
