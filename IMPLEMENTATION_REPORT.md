@@ -30,6 +30,7 @@
 | Which ETHOS | ethos-paper, ethos-ares READMEs and code | ETHOS (pre-MEDS) vs ETHOS-ARES (MEDS-native reimplementation) | ETHOS-ARES; resolved from source | ETHOS-ARES's README: it reimplements ETHOS for higher performance | whole package |
 | Profile | ETHOS-ARES `inference/inference.py`, paper | zero-shot by sampling futures; no finetuning/probe code exists | `zero_shot_materialized` only; resolved from source | — | `algorithms/zero_shot_materialized` |
 | Dataset-specific tokenization (ETHOS hard-codes MIMIC prefixes, literals, extra columns, a MIMIC drug map and a per-stay SOFA file) | `tokenize/mimic/preprocessors.py`, `configs/dataset/*.yaml` | generic core only; core + code systems; also keep MIMIC text cleaning as prototypes | Core + ICD/ATC code systems + MIMIC transforms as predicate-bound prototypes with ETHOS's literal maps as parameters (`_ops.py`, `_specs/mimic_iv.yaml`); confirmed | 2026-11-10: "Do number one, but also try to keep the MIMIC text cleaning, just make them prototypes" | `_ops.py`, `_tokenizer.py`, `_specs/`, `tests/test_tokenization.py` |
+| Generic (default) spec content: what a dataset-independent tokenization keeps | ETHOS-ARES `tokenize/mimic/preprocessors.py` (role attributes, top-200 labs, ICD/ATC hierarchies) | role token only; role token + rest of code; per-segment split; numeric cap | Role token followed by the rest of its code; numeric codes capped to the 200 most frequent in train (`top_numeric`); every code split on `//` into tokens namespaced by its first segment (`split_codes`); confirmed | 2026-12-12: "Can't we have a default hierarchy built on splitting on separator? Can't we cap the number of labs too? Good to generalise admission" | `_ops.py`, `_specs/generic.yaml` |
 | Stopping (ETHOS stops on task tokens with per-task time limits 12h–2y; the profile's generation is task independent) | `inference/inference.py`, `datasets/*.py`, CONTRACT 3.1 | task-independent stop + horizon; ETHOS's exact stopping inside a direct profile | Stop at MEDS_DEATH, TIMELINE_END or `max_new_tokens`; no time limit; confirmed | 2026-11-10: option A; "drop the 2 year limit" ("we may have tasks that go longer than that") | `_generation.py` |
 | Prompt end for arbitrary index times | `datasets/base.py` (`InferenceDataset`), MEDS-EIC-AR | gap tokens; reject pre-index samples; clamp; start at last event | Start at the last real event ≤ prediction time, no clamping/rejection (as ETHOS and MEDS-EIC-AR); confirmed | 2026-11-10: "just start at the last event, and don't clamp" | `_generation.PromptBuilder`; ledger `pre_index_events` |
 | Mapping generated tokens to MEDS events for ACES | — (ETHOS evaluates its own tokens) | resample training sources per token signature; deterministic majority | Seeded resampling of training sources; must be invariant to re-tokenization; confirmed | 2026-11-10: approach 1, "ethos should be invariant to this decoding step" | `_decoding.py`; `tests/test_tokenization.py`, `tests/grammar/` |
@@ -157,6 +158,11 @@
    row whatever its time, so with the MIMIC spec race, marital status or BMI taken from a later admission
    appeared in contexts before it (revealing that the admission happens). Several undated values of one prefix
    (e.g. two race rows) no longer crash: the last one is used.
+10. The default spec generalizes three ETHOS MIMIC transforms without dataset knowledge: role tokens keep the
+   rest of their code (ETHOS's admission type, discharge location), every numeric code competes for ETHOS's
+   top-200 lab cap (not only labs), and the split on `//` stands in for ETHOS's ICD/ATC hierarchies. The split
+   factors a code into its `//` components (category, identifier, unit, route, status); it does not recover a
+   code system's internal hierarchy (ICD chapters, ATC levels), which needs the MIMIC spec's code-system ops.
 
 ## Verification
 
@@ -181,7 +187,7 @@
 
 During development the tokenizer and the decode/re-tokenize check were also run on a local copy of the public
 MIMIC-IV demo: 300/300 continuations re-tokenized identically under both the generic and the MIMIC-IV spec
-(1.2M and 2.0M tokens). The checked-in tests use synthetic data.
+(1.2M and 2.0M tokens; generic spec before deviation 10, not rerun since). The checked-in tests use synthetic data.
 
 ## Review gates
 
@@ -232,3 +238,6 @@ optional demo run with `config_file=package:mimic_iv` would exercise the MIMIC-I
   decision).
 - SCOPE is computed for targets whose first token determines the outcome; value-threshold targets that need
   the following decile token are reported, not scored.
+  Under the default spec's split, a code's first token is its first two segments (`DIAGNOSIS//ICD` for
+  `DIAGNOSIS//ICD//10//I21`), so code-level targets on codes with more than one separator are also reported, not
+  scored; role targets (`HOSPITAL_DISCHARGE`, `MEDS_DEATH`, admissions) are unaffected.

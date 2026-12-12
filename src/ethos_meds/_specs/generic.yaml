@@ -1,16 +1,28 @@
 description: >-
   The dataset-independent ETHOS-ARES core. MEDS static rows (time = null) and MEDS_BIRTH form the patient
-  context (age as two decile tokens); every numeric value becomes its code plus a train-fitted decile token
-  (Q1..Q10); ETHOS's role tokens are emitted for whichever role predicates the dataset predicates define
-  (MEDS-DEV names), with death placed before a same-time discharge; every other code is its own token.
-  Time-interval tokens and TIMELINE_END are always added.
+  context (age as two decile tokens). ETHOS's role tokens are emitted for whichever role predicates the dataset
+  predicates define (MEDS-DEV names), followed by the rest of the matched code (an admission's type and
+  source, a discharge's location), with death placed before a same-time discharge. Every numeric value becomes
+  its code plus a train-fitted decile token (Q1..Q10), keeping only the 200 numeric codes most frequent in
+  train (ETHOS's top-200 lab rule, applied to every numeric code). Every code is then split on "//" into one
+  token per segment, namespaced by its first segment (A//b//c -> A//b, A//c), so codes share the tokens of
+  their shared components. Time-interval tokens and TIMELINE_END are always added.
 ops:
-  - {op: rewrite, predicate: hospital_admission, tokens: [HOSPITAL_ADMISSION], optional: true}
-  - {op: rewrite, predicate: hospital_discharge, tokens: [HOSPITAL_DISCHARGE], optional: true}
-  - {op: rewrite, predicate: icu_admission, tokens: [ICU_ADMISSION], optional: true}
-  - {op: rewrite, predicate: icu_discharge, tokens: [ICU_DISCHARGE], optional: true}
-  - {op: rewrite, predicate: ED_registration, tokens: [ED_REGISTRATION], optional: true}
-  - {op: rewrite, predicate: ED_discharge, tokens: [ED_OUT], optional: true}
+  - {op: rewrite, predicate: hospital_admission, pattern: '^.*?(?://(?P<detail>.+))?$',
+     tokens: [HOSPITAL_ADMISSION, 'HOSPITAL_ADMISSION//{detail}'], optional: true}
+  - {op: rewrite, predicate: hospital_discharge, pattern: '^.*?(?://(?P<detail>.+))?$',
+     tokens: [HOSPITAL_DISCHARGE, 'HOSPITAL_DISCHARGE//{detail}'], optional: true}
+  - {op: rewrite, predicate: icu_admission, pattern: '^.*?(?://(?P<detail>.+))?$',
+     tokens: [ICU_ADMISSION, 'ICU_ADMISSION//{detail}'], optional: true}
+  - {op: rewrite, predicate: icu_discharge, pattern: '^.*?(?://(?P<detail>.+))?$',
+     tokens: [ICU_DISCHARGE, 'ICU_DISCHARGE//{detail}'], optional: true}
+  - {op: rewrite, predicate: ED_registration, pattern: '^.*?(?://(?P<detail>.+))?$',
+     tokens: [ED_REGISTRATION, 'ED_REGISTRATION//{detail}'], optional: true}
+  - {op: rewrite, predicate: ED_discharge, pattern: '^.*?(?://(?P<detail>.+))?$',
+     tokens: [ED_OUT, 'ED_OUT//{detail}'], optional: true}
   - {op: death_before_discharge}
   - {op: quantize, numeric_rows: true}
+  - fit_counts
+  - {op: top_numeric, top_n: 200}
   - fit_quantiles
+  - {op: split_codes, separator: '//'}

@@ -421,6 +421,56 @@ def op_quantize(df: pl.DataFrame, spec, ctx: OpContext) -> pl.DataFrame:
     return revise(df, select(spec, ctx), fn)
 
 
+def op_top_numeric(df: pl.DataFrame, spec, ctx: OpContext) -> pl.DataFrame:
+    """Keep only the ``top_n`` numeric codes most frequent in train; drop every other quantized source event.
+
+    The dataset-independent form of ETHOS's top-200 lab rule: ranks the codes awaiting a decile token by the
+    train ``fit_counts`` counts of their quantile markers (so only rows with a value count), and removes all
+    tokens of a source event whose code is not kept, as ETHOS drops the labs outside its top 200.
+
+    >>> marker = QUANTILE_MARKER
+    >>> df = pl.DataFrame({"_src": [0, 0, 1, 1, 2], "code": ["A", marker + "A", "B", marker + "B", "C"]})
+    >>> ctx = OpContext({}, {marker + "A": 9, "C": 5, marker + "B": 2}, None)
+    >>> op_top_numeric(df, {"top_n": 1}, ctx)["code"].to_list()
+    ['A', 'QUANTILE//A', 'C']
+    """
+    if ctx.counts is None:
+        raise ValueError("A top_numeric op needs a fit_counts op before it")
+    kept = [c for c in ctx.counts if c.startswith(QUANTILE_MARKER)][: int(spec["top_n"])]
+    dropped = pl.col("code").str.starts_with(QUANTILE_MARKER) & ~pl.col("code").is_in(kept)
+    return df.filter(~dropped.any().over(SRC))
+
+
+def op_split_codes(df: pl.DataFrame, spec, ctx: OpContext) -> pl.DataFrame:
+    """Split every timeline code on ``separator`` into one token per segment, namespaced by the first segment.
+
+    The dataset-independent hierarchy: ``A//b//c`` -> ``[A//b, A//c]``, so codes sharing a component (a lab's
+    unit, a medication's route, an admission's type) share its token. Codes with one separator are unchanged;
+    static rows (null time, birth) and quantile markers are never split. A source event's tokens stay
+    adjacent and in order, so they form its decoding signature.
+
+    >>> df = pl.DataFrame({"subject_id": [1] * 4, "time": [None, 1, 1, 2], "_src": [0, 1, 2, 3],
+    ...                    "_primary": [True] * 4, "code": ["RACE//A//B", "LAB//1//mg/dL", "Q3", "DX//I10"]})
+    >>> op_split_codes(df, {}, OpContext({}, None, None))["code"].to_list()
+    ['RACE//A//B', 'LAB//1', 'LAB//MG/DL', 'Q3', 'DX//I10']
+    """
+    sep = spec.get("separator", "//")
+    mask = (
+        pl.col("time").is_not_null()
+        & (pl.col("code") != "MEDS_BIRTH")
+        & ~pl.col("code").str.starts_with(QUANTILE_MARKER)
+        & (pl.col("code").str.split(sep).list.eval(pl.element() != "").list.sum() > 2)
+    ).fill_null(False)
+
+    def fn(d: pl.DataFrame) -> pl.DataFrame:
+        parts = pl.col("code").str.split(sep).list.eval(pl.element().filter(pl.element() != ""))
+        d = d.with_columns(parts.list.first().alias("_head"))
+        out = explode_codes(d, parts.list.slice(1))
+        return out.with_columns(pl.concat_str("_head", pl.lit(sep), "code").alias("code")).select(df.columns + [IDX])
+
+    return revise(df, mask, fn)
+
+
 def op_text_numeric(df: pl.DataFrame, spec, ctx: OpContext) -> pl.DataFrame:
     """ETHOS ``MeasurementData.process_pain``: parse a numeric value from free text, then quantize it.
 
@@ -628,5 +678,7 @@ OPS: dict[str, Callable[[pl.DataFrame, Mapping[str, Any], OpContext], pl.DataFra
     "atc": op_atc,
     "death_before_discharge": op_death_before_discharge,
     "join_quantile": op_join_quantile,
+    "top_numeric": op_top_numeric,
+    "split_codes": op_split_codes,
 }
 FIT_OPS = ("fit_counts", "fit_quantiles")
